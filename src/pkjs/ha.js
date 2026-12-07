@@ -1,0 +1,182 @@
+// Minimal Home Assistant WebSocket client (callback based, ES5 for PebbleKit JS).
+
+function HomeAssistant(baseUrl, token) {
+  this.url = baseUrl.replace(/\/+$/, '').replace(/^http/, 'ws') + '/api/websocket';
+  this.token = token;
+  this.ws = null;
+  this.nextId = 1;
+  this.pending = {};
+  this.eventHandlers = {};
+  this.ready = false;
+  this.queue = [];
+  this.onReady = null;
+  this.onError = null;
+  this.onClose = null;
+}
+
+HomeAssistant.prototype.connect = function () {
+  var self = this;
+  try {
+    this.ws = new WebSocket(this.url);
+  } catch (e) {
+    if (self.onError) self.onError('Ungültige URL');
+    return;
+  }
+  this.ws.onmessage = function (ev) {
+    var msg;
+    try {
+      msg = JSON.parse(ev.data);
+    } catch (e) {
+      return;
+    }
+    self._handle(msg);
+  };
+  this.ws.onerror = function () {
+    if (!self.ready && self.onError) self.onError('Home Assistant nicht erreichbar');
+  };
+  this.ws.onclose = function () {
+    var wasReady = self.ready;
+    self.ready = false;
+    for (var id in self.pending) {
+      if (self.pending.hasOwnProperty(id)) self.pending[id](new Error('Verbindung getrennt'));
+    }
+    self.pending = {};
+    if (wasReady && self.onClose) self.onClose();
+  };
+};
+
+HomeAssistant.prototype.close = function () {
+  this.onClose = null;
+  if (this.ws) {
+    try { this.ws.close(); } catch (e) { /* ignore */ }
+  }
+};
+
+HomeAssistant.prototype._handle = function (msg) {
+  var self = this;
+  switch (msg.type) {
+    case 'auth_required':
+      this.ws.send(JSON.stringify({ type: 'auth', access_token: this.token }));
+      break;
+    case 'auth_ok':
+      this.ready = true;
+      this.queue.forEach(function (fn) { fn(); });
+      this.queue = [];
+      if (this.onReady) this.onReady();
+      break;
+    case 'auth_invalid':
+      if (this.onError) this.onError('Token ungültig');
+      break;
+    case 'result': {
+      var cb = this.pending[msg.id];
+      if (cb) {
+        delete this.pending[msg.id];
+        if (msg.success) {
+          cb(null, msg.result);
+        } else {
+          var err = new Error((msg.error && msg.error.message) || 'Fehler');
+          err.code = msg.error && msg.error.code;
+          cb(err);
+        }
+      }
+      break;
+    }
+    case 'event': {
+      var handler = this.eventHandlers[msg.id];
+      if (handler) handler(msg.event);
+      break;
+    }
+  }
+  return self;
+};
+
+// Sends a command; callback(err, result).
+HomeAssistant.prototype.send = function (payload, callback) {
+  var self = this;
+  var doSend = function () {
+    var id = self.nextId++;
+    payload.id = id;
+    if (callback) self.pending[id] = callback;
+    self.ws.send(JSON.stringify(payload));
+    return id;
+  };
+  if (this.ready) return doSend();
+  this.queue.push(doSend);
+  return null;
+};
+
+HomeAssistant.prototype.subscribe = function (payload, onEvent, callback) {
+  var self = this;
+  var doSend = function () {
+    var id = self.nextId++;
+    payload.id = id;
+    self.eventHandlers[id] = onEvent;
+    self.pending[id] = function (err) {
+      if (err) delete self.eventHandlers[id];
+      if (callback) callback(err, id);
+    };
+    self.ws.send(JSON.stringify(payload));
+  };
+  if (this.ready) doSend(); else this.queue.push(doSend);
+};
+
+HomeAssistant.prototype.unsubscribe = function (subId) {
+  delete this.eventHandlers[subId];
+  this.send({ type: 'unsubscribe_events', subscription: subId }, function () {});
+};
+
+HomeAssistant.prototype.getStates = function (callback) {
+  this.send({ type: 'get_states' }, callback);
+};
+
+HomeAssistant.prototype.listDashboards = function (callback) {
+  this.send({ type: 'lovelace/dashboards/list' }, callback);
+};
+
+HomeAssistant.prototype.getDashboardConfig = function (urlPath, callback) {
+  var payload = { type: 'lovelace/config', force: false };
+  if (urlPath) payload.url_path = urlPath;
+  this.send(payload, callback);
+};
+
+HomeAssistant.prototype.callService = function (service, data, callback) {
+  var parts = service.split('.');
+  var payload = { type: 'call_service', domain: parts[0], service: parts.slice(1).join('.') };
+  data = data || {};
+  var serviceData = {};
+  var target = {};
+  for (var k in data) {
+    if (!data.hasOwnProperty(k)) continue;
+    if (k === 'entity_id' || k === 'device_id' || k === 'area_id' || k === 'floor_id' || k === 'label_id') {
+      target[k] = data[k];
+    } else {
+      serviceData[k] = data[k];
+    }
+  }
+  payload.service_data = serviceData;
+  if (Object.keys(target).length) payload.target = target;
+  this.send(payload, callback);
+};
+
+// Renders a template once and returns the result text.
+HomeAssistant.prototype.renderTemplate = function (template, callback) {
+  var self = this;
+  var done = false;
+  var subId = null;
+  var finish = function (err, result) {
+    if (done) return;
+    done = true;
+    if (subId !== null) self.unsubscribe(subId);
+    callback(err, result);
+  };
+  this.subscribe({ type: 'render_template', template: template, report_errors: true }, function (event) {
+    if (event && event.result !== undefined) finish(null, String(event.result));
+    else if (event && event.error) finish(new Error(event.error));
+  }, function (err, id) {
+    if (err) finish(err);
+    else subId = id;
+  });
+  setTimeout(function () { finish(new Error('Zeitüberschreitung')); }, 5000);
+};
+
+module.exports = HomeAssistant;

@@ -1,0 +1,9 @@
+#pragma once
+#include <pebble.h>
+
+void dialogs_toast(const char *text, int vibrate);
+void dialogs_detail(const char *title, const char *text);
+void dialogs_confirm(int idx, int value, const char *text);
+void dialogs_adjust(int idx, const char *title, const char *unit, int value, int vmin, int vmax, int vstep);
+void dialogs_deinit(void);
+void dialogs_toast_cancel(void);

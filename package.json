@@ -1,0 +1,79 @@
+{
+  "name": "pebble-homeassistant",
+  "author": "Max Kenfenheuer",
+  "version": "1.0.0",
+  "keywords": [
+    "pebble-app",
+    "home-assistant"
+  ],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Home Assistant",
+    "uuid": "5b0a6c1e-8f3d-4c2a-9e47-2d6b1f9a7c31",
+    "sdkVersion": "3",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "basalt",
+      "emery",
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "capabilities": [
+      "configurable"
+    ],
+    "messageKeys": [
+      "cmd",
+      "idx",
+      "sec",
+      "title",
+      "sub",
+      "flags",
+      "count",
+      "text",
+      "value",
+      "vmin",
+      "vmax",
+      "vstep",
+      "level",
+      "rcount",
+      "ridx[8]",
+      "rsec[8]",
+      "rtitle[8]",
+      "rsub[8]",
+      "rflags[8]"
+    ],
+    "resources": {
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "images/menu_icon.png",
+          "menuIcon": true
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_ACTION_CHECK",
+          "file": "images/action_check.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_ACTION_CROSS",
+          "file": "images/action_cross.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_ACTION_PLUS",
+          "file": "images/action_plus.png"
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_ACTION_MINUS",
+          "file": "images/action_minus.png"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,536 @@
+[
+ {
+  "entity_id": "weather.garten_kurten",
+  "state": "cloudy",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "temperature_unit": "°C",
+   "temperature": 0.2,
+   "humidity": 95,
+   "friendly_name": "Kürten"
+  }
+ },
+ {
+  "entity_id": "vacuum.s8_maxv_ultra",
+  "state": "docked",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "fan_speed": "max",
+   "friendly_name": "S8 MaxV Ultra",
+   "supported_features": 30524
+  }
+ },
+ {
+  "entity_id": "switch.nas_1",
+  "state": "unavailable",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "restored": true,
+   "friendly_name": "NUC9i5QNX"
+  }
+ },
+ {
+  "entity_id": "switch.max_pc",
+  "state": "unavailable",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "restored": true,
+   "friendly_name": "Max-PC"
+  }
+ },
+ {
+  "entity_id": "switch.gosund_sp1_04_gosund_sp1_04_relay",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "friendly_name": "Hauswasserwerk"
+  }
+ },
+ {
+  "entity_id": "switch.gosund_sp1_03_gosund_sp1_03_relay",
+  "state": "on",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "friendly_name": "Aquarium Aquarium"
+  }
+ },
+ {
+  "entity_id": "sensor.s8_maxv_ultra_status",
+  "state": "charging",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "enum",
+   "friendly_name": "S8 MaxV Ultra Status"
+  }
+ },
+ {
+  "entity_id": "sensor.gw1100a_wind_speed",
+  "state": "0.0",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "unit_of_measurement": "km/h",
+   "device_class": "wind_speed",
+   "friendly_name": "Windgeschwindigkeit"
+  }
+ },
+ {
+  "entity_id": "sensor.gw1100a_wind_gust",
+  "state": "0.0",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "unit_of_measurement": "km/h",
+   "device_class": "wind_speed",
+   "friendly_name": "Windböen"
+  }
+ },
+ {
+  "entity_id": "sensor.gw1100a_solar_radiation",
+  "state": "0.0",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "unit_of_measurement": "W/m²",
+   "device_class": "irradiance",
+   "friendly_name": "GW1100A Solar Radiation"
+  }
+ },
+ {
+  "entity_id": "sensor.gw1100a_rain_rate",
+  "state": "0.0",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "unit_of_measurement": "mm/h",
+   "friendly_name": "Regenmenge"
+  }
+ },
+ {
+  "entity_id": "sensor.gw1100a_outdoor_temperature",
+  "state": "0.2",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "unit_of_measurement": "°C",
+   "device_class": "temperature",
+   "friendly_name": "Außentemperatur Balkon"
+  }
+ },
+ {
+  "entity_id": "sensor.gw1100a_indoor_temperature",
+  "state": "6.0",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "unit_of_measurement": "°C",
+   "device_class": "temperature",
+   "friendly_name": "GW1100A Dachboden Temperatur"
+  }
+ },
+ {
+  "entity_id": "sensor.gw1100a_humidity",
+  "state": "95",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "unit_of_measurement": "%",
+   "device_class": "humidity",
+   "friendly_name": "Luftfeuchte Balkon"
+  }
+ },
+ {
+  "entity_id": "sensor.gosund_sp1_03_wattage",
+  "state": "67.2786407470703",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "unit_of_measurement": "W",
+   "device_class": "power",
+   "friendly_name": "Aquarium Aquarium"
+  }
+ },
+ {
+  "entity_id": "sensor.battery_hv_state_of_charge",
+  "state": "76",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "unit_of_measurement": "%",
+   "device_class": "battery",
+   "friendly_name": "i4 Ladestand"
+  }
+ },
+ {
+  "entity_id": "sensor.temperatur_wohnzimmer",
+  "state": "23.44",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "unit_of_measurement": "°C",
+   "device_class": "temperature",
+   "friendly_name": "Temperatur Wohnzimmer"
+  }
+ },
+ {
+  "entity_id": "sensor.temperatur_kuche",
+  "state": "20.73",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "unit_of_measurement": "°C",
+   "device_class": "temperature",
+   "friendly_name": "Temperatur Küche"
+  }
+ },
+ {
+  "entity_id": "sensor.temperatur_arbeitszimmer",
+  "state": "20.89",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "unit_of_measurement": "°C",
+   "device_class": "temperature",
+   "friendly_name": "Temperatur Arbeitszimmer"
+  }
+ },
+ {
+  "entity_id": "script.telefon_suchen_max",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "mode": "single",
+   "friendly_name": "Telefon suchen – Max"
+  }
+ },
+ {
+  "entity_id": "script.telefon_suchen_dominique",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "mode": "single",
+   "friendly_name": "Telefon suchen – Dominique"
+  }
+ },
+ {
+  "entity_id": "schedule.aquarium_beleuchtungszeit",
+  "state": "on",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "friendly_name": "Aquarium Beleuchtungszeit"
+  }
+ },
+ {
+  "entity_id": "person.maximilian_kenfenheuer",
+  "state": "home",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "friendly_name": "Maximilian Kenfenheuer"
+  }
+ },
+ {
+  "entity_id": "person.dominique_birk",
+  "state": "home",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "friendly_name": "Dominique Birk"
+  }
+ },
+ {
+  "entity_id": "light.wohnzimmer_aquarium_gosund_sp1_08_relay",
+  "state": "on",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "supported_color_modes": [
+    "onoff"
+   ],
+   "color_mode": "onoff",
+   "friendly_name": "Aquarium Licht Licht"
+  }
+ },
+ {
+  "entity_id": "light.alle_lichter",
+  "state": "on",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "supported_color_modes": [
+    "brightness"
+   ],
+   "color_mode": "brightness",
+   "brightness": 171,
+   "friendly_name": "Alle Lichter"
+  }
+ },
+ {
+  "entity_id": "input_select.fussbodenheizung_bedarf",
+  "state": "heizen",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "options": [
+    "aus",
+    "heizen",
+    "kühlen"
+   ],
+   "friendly_name": "Fußbodenheizung Bedarf"
+  }
+ },
+ {
+  "entity_id": "input_datetime.letzte_reinigung_roborock",
+  "state": "2026-12-03 09:30:02",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "has_date": true,
+   "has_time": true,
+   "friendly_name": "Letzte Reinigung Roborock"
+  }
+ },
+ {
+  "entity_id": "input_button.gartenbewasserung_freigeben",
+  "state": "unknown",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "friendly_name": "Gartenbewässerung freigeben"
+  }
+ },
+ {
+  "entity_id": "input_boolean.urlaub",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "friendly_name": "Urlaub"
+  }
+ },
+ {
+  "entity_id": "climate.fussbodenheizung_wohnzimmer",
+  "state": "heat",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "hvac_modes": [
+    "auto",
+    "heat",
+    "off"
+   ],
+   "temperature_unit": "°C",
+   "min_temp": 5.0,
+   "max_temp": 30.0,
+   "target_temp_step": 0.5,
+   "current_temperature": 22.5,
+   "temperature": 22.5,
+   "hvac_action": "heating",
+   "friendly_name": "Wandthermostat Wohnzimmer",
+   "supported_features": 401
+  }
+ },
+ {
+  "entity_id": "climate.fussbodenheizung_bad",
+  "state": "heat",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "hvac_modes": [
+    "auto",
+    "heat",
+    "off"
+   ],
+   "temperature_unit": "°C",
+   "min_temp": 5.0,
+   "max_temp": 30.0,
+   "target_temp_step": 0.5,
+   "current_temperature": 20.1,
+   "temperature": 20.0,
+   "hvac_action": "idle",
+   "friendly_name": "Wandthermostat Bad",
+   "supported_features": 401
+  }
+ },
+ {
+  "entity_id": "automation.sicherheit_nachtmodus",
+  "state": "on",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "friendly_name": "Sicherheit - Nachtmodus"
+  }
+ },
+ {
+  "entity_id": "automation.haushalt_roborock_tiefenreinigung_wohnung",
+  "state": "on",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "friendly_name": "Haushalt - Roborock Tiefenreinigung"
+  }
+ },
+ {
+  "entity_id": "automation.garten_mahlanie",
+  "state": "on",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "friendly_name": "Garten - Mählanie"
+  }
+ },
+ {
+  "entity_id": "automation.arm_when_away",
+  "state": "on",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "friendly_name": "Arm When Away"
+  }
+ },
+ {
+  "entity_id": "automation.aquarium_beleuchtung_nach_zeitplan",
+  "state": "on",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "friendly_name": "Aquarium: Beleuchtung nach Zeitplan"
+  }
+ },
+ {
+  "entity_id": "automation.alarmanlage",
+  "state": "on",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "friendly_name": "Alarm System Trigger"
+  }
+ },
+ {
+  "entity_id": "alarm_control_panel.alarm",
+  "state": "disarmed",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "code_format": "number",
+   "code_arm_required": false,
+   "friendly_name": "Alarm",
+   "supported_features": 63
+  }
+ },
+ {
+  "entity_id": "binary_sensor.wohnzimmer_terrassenture_sofa_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "door",
+   "friendly_name": "Terrassentüre Sofa"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.wohnzimmer_terrassenture_links_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "door",
+   "friendly_name": "Terrassentüre Links"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.wohnzimmer_terrassenture_aquarium_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "door",
+   "friendly_name": "Terrassentüre Aquarium"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.treppenhaus_fenster_treppenhaus_oben_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "window",
+   "friendly_name": "Fenster Treppenhaus Oben"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.treppenhaus_fenster_treppenhaus_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "window",
+   "friendly_name": "Fenster Treppenhaus"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.schlafzimmer_fenster_schlafzimmer_rechts_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "window",
+   "friendly_name": "Fenster Schlafzimmer Rechts"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.schlafzimmer_fenster_schlafzimmer_links_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "window",
+   "friendly_name": "Fenster Schlafzimmer Links"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.kuche_fenster_kuche_rechts_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "window",
+   "friendly_name": "Fenster Küche Rechts"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.kuche_fenster_kuche_links_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "window",
+   "friendly_name": "Fenster Küche Links"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.hausture_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "door",
+   "friendly_name": "Haustüre"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.gastezimmer_fenster_gastezimmer_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "window",
+   "friendly_name": "Fenster Gästezimmer"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.gaste_wc_fenster_gaste_wc_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "window",
+   "friendly_name": "Fenster Gäste WC"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.esszimmer_terrassenture_esszimmer_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "door",
+   "friendly_name": "Terrassentüre Esszimmer"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.bad_fenster_badezimmer_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "window",
+   "friendly_name": "Fenster Badezimmer"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.arbeitszimmer_balkonture_arbeitszimmer_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "door",
+   "friendly_name": "Balkontüre Arbeitszimmer"
+  }
+ },
+ {
+  "entity_id": "binary_sensor.abstellraum_ture_hinterhof_door",
+  "state": "off",
+  "last_changed": "2026-12-07T17:24:00+00:00",
+  "attributes": {
+   "device_class": "door",
+   "friendly_name": "Türe Hinterhof"
+  }
+ }
+]

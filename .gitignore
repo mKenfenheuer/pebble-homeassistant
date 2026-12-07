@@ -1,0 +1,6 @@
+build/
+node_modules/
+tests/out/
+*.pbw
+__pycache__/
+.lock-waf*
