@@ -27,6 +27,7 @@ enum {
   MSG_ERROR = 109,
   MSG_CONFIRM = 110,
   MSG_READY = 111,
+  MSG_OPEN = 112,  // open row idx of the list at level, as if selected (start dashboard/view)
 };
 
 // List levels

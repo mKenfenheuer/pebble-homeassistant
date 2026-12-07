@@ -10,7 +10,7 @@ var CMD = {
 };
 var MSG = {
   LIST_BEGIN: 101, SECTION: 102, ROWS: 103, LIST_END: 104, TOAST: 105, ADJUST: 106, DETAIL: 107,
-  ROW_UPDATE: 108, ERROR: 109, CONFIRM: 110, READY: 111
+  ROW_UPDATE: 108, ERROR: 109, CONFIRM: 110, READY: 111, OPEN: 112
 };
 var LEVEL = { DASHBOARDS: 0, VIEWS: 1, ITEMS: 2, OPTIONS: 3 };
 var ROW_PRIMARY = 1;
@@ -34,6 +34,8 @@ function App(opts) {
   this.stateSub = null;
   this.connected = false;
   this.waiting = [];      // requests that arrived before the connection was ready
+  this.startPending = true; // open the configured start dashboard/view once per launch
+  this.startView = null;    // view key still to open after the start dashboard's views arrive
 }
 
 App.prototype.start = function () {
@@ -45,7 +47,10 @@ App.prototype.start = function () {
 };
 
 App.prototype.updateSettings = function (settings) {
+  var old = this.settings || {};
   this.settings = settings;
+  // A new start target applies right away; a reconnect with the same target does not jump around.
+  if (JSON.stringify(old.start || null) !== JSON.stringify(settings.start || null)) this.startPending = true;
   if (this.ha) this.ha.close();
   this.connected = false;
   this.ha = null;
@@ -193,7 +198,55 @@ App.prototype.sendDashboards = function () {
         return { idx: i, title: d.title, sub: d.config.views.length + (d.config.views.length === 1 ? ' Ansicht' : ' Ansichten') };
       })
     }]);
+    self.openStartDashboard();
   });
+};
+
+// Start settings: { dashboard: url_path ('' = default dashboard), view: path or '#index' or '' }.
+App.prototype.openStartDashboard = function () {
+  var start = this.settings && this.settings.start;
+  if (!this.startPending || !start || start.dashboard === undefined || start.dashboard === null) return;
+  this.startPending = false;
+  var want = start.dashboard || null;
+  var idx = -1;
+  this.dashboards.forEach(function (d, i) { if (idx < 0 && (d.url_path || null) === want) idx = i; });
+  if (idx < 0) return this.toast('Start-Dashboard nicht gefunden');
+  this.startView = start.view || null;
+  this.send({ cmd: MSG.OPEN, level: LEVEL.DASHBOARDS, idx: idx });
+};
+
+App.prototype.openStartView = function (config) {
+  var key = this.startView;
+  this.startView = null;
+  if (!key) return;
+  var idx = findView(config.views, key);
+  if (idx < 0) return this.toast('Start-Ansicht nicht gefunden');
+  this.send({ cmd: MSG.OPEN, level: LEVEL.VIEWS, idx: idx });
+};
+
+function viewKey(view, index) {
+  return view.path ? String(view.path) : '#' + index;
+}
+
+function findView(views, key) {
+  for (var i = 0; i < views.length; i++) {
+    if (!views[i].subview && viewKey(views[i], i) === key) return i;
+  }
+  return -1;
+}
+
+// Choices for the settings page, from the dashboards the watch has loaded.
+App.prototype.startChoices = function () {
+  var out = [];
+  this.dashboards.forEach(function (d) {
+    var dash = d.url_path || '';
+    out.push({ group: d.title, label: d.title + ': Ansichtenliste', dashboard: dash, view: '' });
+    d.config.views.forEach(function (v, i) {
+      if (v.subview) return;
+      out.push({ group: d.title, label: dashboard.viewTitle(v, i), dashboard: dash, view: viewKey(v, i) });
+    });
+  });
+  return out;
 };
 
 App.prototype.sendViews = function (dashIdx) {
@@ -208,6 +261,7 @@ App.prototype.sendViews = function (dashIdx) {
       return { idx: i, title: dashboard.viewTitle(v, i), sub: '' };
     }).filter(function (r, i) { return !d.config.views[i].subview; });
     self.sendList(LEVEL.VIEWS, dashIdx, d.title, [{ title: '', rows: rows }]);
+    self.openStartView(d.config);
   });
 };
 

@@ -81,6 +81,9 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     case MSG_READY:
       list_window_phone_ready();
       break;
+    case MSG_OPEN:
+      list_window_open(prv_int(iter, MESSAGE_KEY_level, 0), idx);
+      break;
     case MSG_LIST_BEGIN:
       list_window_begin(prv_int(iter, MESSAGE_KEY_level, 0), idx,
                         prv_str(iter, MESSAGE_KEY_title),

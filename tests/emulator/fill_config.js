@@ -9,7 +9,15 @@ const { chromium } = require('playwright');
   await page.waitForSelector('#url');
   await page.fill('#url', process.env.HA_URL || 'http://127.0.0.1:8123');
   await page.fill('#token', process.env.HA_TOKEN || 'test-token');
-  if (shot) await page.screenshot({ path: shot });
+  // START_LABEL picks the "Beim Start öffnen" entry by its visible text ("" = default list).
+  if (process.env.START_LABEL !== undefined) {
+    const value = await page.$eval('#start', (el, label) => {
+      const o = [...el.options].find((x) => x.textContent === label);
+      return o ? o.value : '';
+    }, process.env.START_LABEL);
+    await page.selectOption('#start', value);
+  }
+  if (shot) await page.screenshot({ path: shot, fullPage: true });
   await Promise.all([page.waitForURL(/close|return|\?config/, { timeout: 10000 }).catch(() => {}), page.click('#save')]);
   await page.waitForTimeout(1500);
   console.log('final url', page.url());

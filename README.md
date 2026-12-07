@@ -7,7 +7,7 @@ Watchapp für Pebble Time (`basalt`), Pebble Time 2 (`emery`) und Pebble Round 2
 - `src/c/`: Watchapp in C. Generische Listenfenster (Dashboards → Ansichten → Einträge → Optionen), Bestätigungsdialog, Wert-Dialog (+/−), Detailansicht, Toast.
 - `src/pkjs/`: PebbleKit JS auf dem Telefon. Verbindet sich per WebSocket mit Home Assistant, liest `lovelace/config`, formatiert Zustände auf Deutsch und ruft Dienste auf.
 - `tools/mock_ha.py`: Mock-Home-Assistant für Emulator-Tests. Protokolliert Dienstaufrufe, statt Geräte zu schalten.
-- `tests/`: Node-Tests (`node --test tests/unit/*.test.js`) und Emulator-Durchlauf mit Screenshots (`tests/emulator/run.sh <plattform> config`).
+- `tests/`: Node-Tests (`node --test tests/unit/*.test.js`) und Emulator-Durchlauf mit Screenshots (`tests/emulator/run.sh <plattform> config`, Start-Ansicht: `tests/emulator/start.sh <plattform>`).
 
 ## Bedienung
 
@@ -27,6 +27,7 @@ Jeder Push auf `main` baut die `.pbw` per GitHub Actions (Artifact). Ein Tag `v*
 
 1. In Home Assistant unter Profil → Sicherheit einen Long-Lived Access Token erstellen.
 2. In der Pebble-App auf dem Telefon die Einstellungen der Watchapp öffnen, Adresse und Token eintragen.
+3. Optional unter „Beim Start öffnen“ ein Dashboard oder eine Ansicht wählen. Die App öffnet sie dann direkt, Zurück führt zur Ansichten- und Dashboard-Liste. Die Auswahl erscheint, sobald die App einmal verbunden war.
 
 ## Build
 

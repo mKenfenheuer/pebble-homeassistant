@@ -420,3 +420,28 @@ void list_window_error(const char *text) {
   menu_layer_reload_data(lw->menu);
   prv_refresh_status(lw);
 }
+
+void list_window_open(int level, int idx) {
+  ListWin *lw = prv_find(level);
+  if (!lw) {
+    return;
+  }
+  // Close whatever is open above that list, then select the row like a click would.
+  Window *top;
+  while ((top = window_stack_get_top_window()) && top != lw->window) {
+    window_stack_remove(top, false);
+  }
+  int sections = prv_num_sections(lw);
+  for (int sec = 0; sec < sections; sec++) {
+    int rows = prv_rows_in_section(lw, sec);
+    for (int row = 0; row < rows; row++) {
+      Row *r = prv_row_at(lw, sec, row);
+      if (r && r->idx == idx) {
+        MenuIndex index = MenuIndex(sec, row);
+        menu_layer_set_selected_index(lw->menu, index, MenuRowAlignCenter, false);
+        prv_select(lw->menu, &index, lw);
+        return;
+      }
+    }
+  }
+}

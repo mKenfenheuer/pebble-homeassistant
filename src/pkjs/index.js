@@ -50,7 +50,7 @@ Pebble.addEventListener('appmessage', function (e) {
 });
 
 Pebble.addEventListener('showConfiguration', function () {
-  Pebble.openURL(config.page(loadSettings()));
+  Pebble.openURL(config.page(loadSettings(), app.startChoices()));
 });
 
 Pebble.addEventListener('webviewclosed', function (e) {
@@ -64,6 +64,11 @@ Pebble.addEventListener('webviewclosed', function (e) {
   }
   var old = loadSettings() || {};
   var settings = { url: (data.url || '').trim(), token: data.token || old.token || '' };
+  if (data.start && typeof data.start === 'object') {
+    settings.start = { dashboard: String(data.start.dashboard || ''), view: String(data.start.view || '') };
+  } else if (data.start === undefined && old.start) {
+    settings.start = old.start;
+  }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
   app.updateSettings(settings);
 });

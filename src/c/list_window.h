@@ -9,3 +9,4 @@ void list_window_add_row(int level, int idx, int sec, const char *title, const c
 void list_window_end(int level);
 void list_window_update_row(int idx, const char *sub, int flags);
 void list_window_error(const char *text);
+void list_window_open(int level, int idx);

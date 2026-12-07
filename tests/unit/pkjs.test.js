@@ -103,13 +103,13 @@ test('alarm options use the configured modes and always confirm', function () {
   assert.ok(opts[0].confirm);
 });
 
-function makeApp() {
+function makeApp(start) {
   var sent = [];
   var ha = new fake.FakeHA();
   var app = new App({
     createClient: function () { return ha; },
     send: function (m) { sent.push(m); },
-    settings: { url: 'http://ha.test:8123', token: 'x' }
+    settings: { url: 'http://ha.test:8123', token: 'x', start: start }
   });
   return { app: app, ha: ha, sent: sent };
 }
@@ -204,4 +204,52 @@ test('app: missing settings tells the watch what to do', function () {
   app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
   assert.strictEqual(sent[0].cmd, App.MSG.ERROR);
   assert.ok(/Token/.test(sent[0].text));
+});
+
+test('app: start dashboard and view open once after the lists arrive', async function () {
+  var env = makeApp({ dashboard: 'dashboard-zuhause', view: 'klima' });
+  await waitReady(env);
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
+  var open = env.sent.filter(function (m) { return m.cmd === App.MSG.OPEN; });
+  assert.deepStrictEqual(open, [{ cmd: App.MSG.OPEN, level: App.LEVEL.DASHBOARDS, idx: 0 }]);
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.GET_VIEWS, idx: 0 });
+  open = env.sent.filter(function (m) { return m.cmd === App.MSG.OPEN; });
+  assert.deepStrictEqual(open, [{ cmd: App.MSG.OPEN, level: App.LEVEL.VIEWS, idx: 1 }]);
+  // Going back and reopening the lists does not jump again.
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
+  env.app.onWatchMessage({ cmd: App.CMD.GET_VIEWS, idx: 0 });
+  assert.strictEqual(env.sent.filter(function (m) { return m.cmd === App.MSG.OPEN; }).length, 0);
+});
+
+test('app: start dashboard without view stops at the view list', async function () {
+  var env = makeApp({ dashboard: 'dashboard-zuhause', view: '' });
+  await waitReady(env);
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
+  env.app.onWatchMessage({ cmd: App.CMD.GET_VIEWS, idx: 0 });
+  assert.strictEqual(env.sent.filter(function (m) { return m.cmd === App.MSG.OPEN; }).length, 1);
+});
+
+test('app: unknown start dashboard shows a toast and stays on the list', async function () {
+  var env = makeApp({ dashboard: 'gibts-nicht', view: '' });
+  await waitReady(env);
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
+  assert.strictEqual(env.sent.filter(function (m) { return m.cmd === App.MSG.OPEN; }).length, 0);
+  assert.ok(env.sent.some(function (m) { return m.cmd === App.MSG.TOAST && /Start-Dashboard/.test(m.text); }));
+});
+
+test('settings page lists dashboards and views and keeps the saved choice', async function () {
+  var cfg = require(path.join(src, 'config'));
+  var env = makeApp();
+  await waitReady(env);
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
+  var choices = env.app.startChoices();
+  assert.deepStrictEqual(choices.map(function (c) { return c.label; }),
+    ['Zuhause: Ansichtenliste', 'Übersicht', 'Klima & Energie', 'Aquarium', 'Technik']);
+  var html = decodeURIComponent(cfg.page({ url: 'x', token: 'y', start: { dashboard: 'dashboard-zuhause', view: 'klima' } }, choices)
+    .replace(/^data:text\/html;charset=utf-8,/, ''));
+  assert.ok(/<option value="[^"]*klima[^"]*" selected>Klima &amp; Energie<\/option>/.test(html), html);
+  var empty = decodeURIComponent(cfg.page({ url: 'x', token: 'y', start: { dashboard: 'd', view: '' } }, []));
+  assert.ok(/selected>Gespeichert: d<\/option>/.test(empty));
 });
