@@ -81,7 +81,8 @@ function climateLine(a, state) {
   if (a.current_temperature !== undefined && a.current_temperature !== null) {
     var t = text.formatNumber(a.current_temperature);
     if (a.temperature !== undefined && a.temperature !== null) {
-      t += ' → ' + text.formatNumber(a.temperature);
+      // "→" renders as a fixed-colour fallback glyph on emery and vanishes on the highlight; "»" is in all system fonts.
+      t += ' » ' + text.formatNumber(a.temperature);
     }
     parts.push(t + ' °C');
   } else if (a.temperature !== undefined && a.temperature !== null) {
@@ -263,7 +264,7 @@ function detail(entityId, state) {
     lines.push(key.replace(/_/g, ' ') + ': ' + v);
   }
   lines.push(entityId);
-  return lines.map(text.stripUnsupported).join('\n');
+  return lines.map(function (l) { return text.stripUnsupported(l); }).join('\n');
 }
 
 module.exports = {

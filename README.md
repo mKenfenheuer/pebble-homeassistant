@@ -7,13 +7,21 @@ Watchapp für Pebble Time (`basalt`), Pebble Time 2 (`emery`) und Pebble Round 2
 - `src/c/`: Watchapp in C. Generische Listenfenster (Dashboards → Ansichten → Einträge → Optionen), Bestätigungsdialog, Wert-Dialog (+/−), Detailansicht, Toast.
 - `src/pkjs/`: PebbleKit JS auf dem Telefon. Verbindet sich per WebSocket mit Home Assistant, liest `lovelace/config`, formatiert Zustände auf Deutsch und ruft Dienste auf.
 - `tools/mock_ha.py`: Mock-Home-Assistant für Emulator-Tests. Protokolliert Dienstaufrufe, statt Geräte zu schalten.
-- `tests/`: Node-Tests (`node --test tests/unit/*.test.js`) und Emulator-Skripte.
+- `tests/`: Node-Tests (`node --test tests/unit/*.test.js`) und Emulator-Durchlauf mit Screenshots (`tests/emulator/run.sh <plattform> config`).
 
 ## Bedienung
 
 - **Klick** führt die Tap-Aktion des Dashboards aus (Umschalten, Skript, Button). Verlangt das Dashboard eine Bestätigung, fragt die Uhr nach.
 - **Langer Klick** öffnet die Optionen: Ein/Aus, Helligkeit, Zieltemperatur, Alarmmodi, Saugroboter-Befehle, Auswahllisten und Details.
 - Zustände aktualisieren sich live über `state_changed`-Events, solange eine Ansicht offen ist.
+
+## Installation auf der Uhr
+
+1. Unter [Releases](https://github.com/mKenfenheuer/pebble-homeassistant/releases) die Datei `pebble-homeassistant.pbw` auf das Telefon laden.
+2. Die Datei mit der Pebble-App öffnen (Teilen bzw. „Öffnen mit“ → Pebble). Die App installiert die Watchapp auf der verbundenen Uhr.
+3. Alternativ mit dem SDK: `pebble install --phone <IP des Telefons>` bei aktivierter Entwicklerverbindung in der Pebble-App.
+
+Jeder Push auf `main` baut die `.pbw` per GitHub Actions (Artifact). Ein Tag `v*` veröffentlicht sie als Release.
 
 ## Einrichtung
 

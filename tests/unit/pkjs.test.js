@@ -46,7 +46,7 @@ test('state formatting in German', function () {
   var s = stateMap();
   assert.strictEqual(format.describe('sensor.gosund_sp1_03_wattage', s['sensor.gosund_sp1_03_wattage']).sub, '67,3 W');
   assert.strictEqual(format.describe('sensor.gw1100a_humidity', s['sensor.gw1100a_humidity']).sub, '95 %');
-  assert.strictEqual(format.describe('climate.fussbodenheizung_wohnzimmer', s['climate.fussbodenheizung_wohnzimmer']).sub, 'Heizt · 22,5 → 22,5 °C');
+  assert.strictEqual(format.describe('climate.fussbodenheizung_wohnzimmer', s['climate.fussbodenheizung_wohnzimmer']).sub, 'Heizt · 22,5 » 22,5 °C');
   assert.strictEqual(format.describe('binary_sensor.hausture_door', s['binary_sensor.hausture_door']).sub, 'Geschlossen');
   assert.strictEqual(format.describe('person.sam', s['person.sam']).sub, 'Zuhause');
   assert.strictEqual(format.describe('alarm_control_panel.alarm', s['alarm_control_panel.alarm']).sub, 'Unscharf');
@@ -61,6 +61,20 @@ test('truncate respects UTF-8 byte budget and strips emoji', function () {
   var t = text.truncate('Gartenbewässerung freigeben für zwei Stunden', 32);
   assert.ok(Buffer.byteLength(t, 'utf8') <= 31, t);
   assert.ok(/…$/.test(t));
+});
+
+test('markdown stripping keeps underscores inside entity ids', function () {
+  assert.strictEqual(text.stripUnsupported('_kursiv_ und __fett__ light.wohnzimmer_decke'), 'kursiv und fett light.wohnzimmer_decke');
+  assert.strictEqual(text.stripUnsupported('## Titel\n> Zitat'), 'Titel Zitat');
+});
+
+test('detail text keeps one attribute per line', function () {
+  var s = stateMap();
+  var body = format.detail('climate.fussbodenheizung_bad', s['climate.fussbodenheizung_bad']);
+  var lines = text.truncate(body, 500, true).split('\n');
+  assert.ok(lines.length > 4, body);
+  assert.ok(lines.indexOf('min temp: 5') >= 0, body);
+  assert.strictEqual(lines[lines.length - 1], 'climate.fussbodenheizung_bad');
 });
 
 test('primary actions follow the dashboard tap_action', function () {

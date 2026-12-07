@@ -261,7 +261,7 @@ App.prototype.sendView = function (viewIdx) {
   if (!remaining) return finish();
   templated.forEach(function (it) {
     self.ha.renderTemplate(it.markdown, function (err, result) {
-      it.renderedText = err ? '' : text.stripUnsupported(result);
+      it.renderedText = err ? '' : text.stripUnsupported(result, true);
       if (--remaining === 0) finish();
     });
   });
@@ -378,9 +378,9 @@ App.prototype.sendDetail = function (idx) {
   if (item.entity) {
     body = format.detail(item.entity, this.states[item.entity]);
   } else {
-    body = item.renderedText || text.stripUnsupported(item.markdown || item.text || '');
+    body = item.renderedText || text.stripUnsupported(item.markdown || item.text || '', true);
   }
-  this.send({ cmd: MSG.DETAIL, title: text.truncate(actions.itemName(item, this.states), 32), text: text.truncate(body, 500) });
+  this.send({ cmd: MSG.DETAIL, title: text.truncate(actions.itemName(item, this.states), 32), text: text.truncate(body, 500, true) });
   return null;
 };
 

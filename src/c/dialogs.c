@@ -75,9 +75,7 @@ static void prv_detail_load(Window *window) {
   int inset = PBL_IF_ROUND_ELSE(24, 6);
   s_detail_scroll = scroll_layer_create(b);
   scroll_layer_set_click_config_onto_window(s_detail_scroll, window);
-#if defined(PBL_ROUND)
-  scroll_layer_set_paging(s_detail_scroll, true);
-#endif
+  // No paging on round: a page jump leaves a mostly empty screen when the text is only a bit too long.
 
   s_detail_title = text_layer_create(GRect(inset, PBL_IF_ROUND_ELSE(24, 2), b.size.w - 2 * inset, 30));
   text_layer_set_font(s_detail_title, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
@@ -91,7 +89,7 @@ static void prv_detail_load(Window *window) {
   text_layer_set_text_alignment(s_detail_text, PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft));
   GSize size = text_layer_get_content_size(s_detail_text);
   text_layer_set_size(s_detail_text, GSize(b.size.w - 2 * inset, size.h + 8));
-  scroll_layer_set_content_size(s_detail_scroll, GSize(b.size.w, PBL_IF_ROUND_ELSE(54, 32) + size.h + PBL_IF_ROUND_ELSE(60, 16)));
+  scroll_layer_set_content_size(s_detail_scroll, GSize(b.size.w, PBL_IF_ROUND_ELSE(54, 32) + size.h + PBL_IF_ROUND_ELSE(40, 16)));
 
   scroll_layer_add_child(s_detail_scroll, text_layer_get_layer(s_detail_title));
   scroll_layer_add_child(s_detail_scroll, text_layer_get_layer(s_detail_text));
@@ -183,19 +181,27 @@ static void prv_confirm_load(Window *window) {
 
   int left = PBL_IF_ROUND_ELSE(26, 6);
   int right = ACTION_BAR_WIDTH + PBL_IF_ROUND_ELSE(10, 4);
-  GRect frame = GRect(left, 0, b.size.w - left - right, b.size.h);
-  s_confirm_text = text_layer_create(frame);
+  int w = b.size.w - left - right;
+  // Measure in a tall frame: the content size is clamped to the frame height otherwise.
+  s_confirm_text = text_layer_create(GRect(left, 0, w, 2000));
   text_layer_set_text(s_confirm_text, s_confirm_buf);
-  text_layer_set_font(s_confirm_text, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
   text_layer_set_overflow_mode(s_confirm_text, GTextOverflowModeWordWrap);
   text_layer_set_text_alignment(s_confirm_text, PBL_IF_ROUND_ELSE(GTextAlignmentRight, GTextAlignmentLeft));
-  GSize size = text_layer_get_content_size(s_confirm_text);
-  int h = size.h + 8;
+  // Pick the largest font that fits the screen, so long confirmation texts stay readable in full.
+  static const char *const fonts[] = { FONT_KEY_GOTHIC_24_BOLD, FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_14_BOLD };
+  int avail = b.size.h - PBL_IF_ROUND_ELSE(40, 8);
+  int h = 0;
+  for (unsigned i = 0; i < ARRAY_LENGTH(fonts); i++) {
+    text_layer_set_font(s_confirm_text, fonts_get_system_font(fonts[i]));
+    h = text_layer_get_content_size(s_confirm_text).h + 8;
+    if (h <= avail) {
+      break;
+    }
+  }
   if (h > b.size.h) {
     h = b.size.h;
-    text_layer_set_font(s_confirm_text, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD));
   }
-  layer_set_frame(text_layer_get_layer(s_confirm_text), GRect(left, (b.size.h - h) / 2 - 4, frame.size.w, h));
+  layer_set_frame(text_layer_get_layer(s_confirm_text), GRect(left, (b.size.h - h) / 2 - 4, w, h));
   layer_add_child(root, text_layer_get_layer(s_confirm_text));
   action_bar_layer_add_to_window(s_confirm_bar, window);
 }
