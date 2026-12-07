@@ -148,13 +148,13 @@ static void prv_draw_row(GContext *g, const Layer *cell, MenuIndex *index, void 
   if (!r) {
     return;
   }
-  GRect b = layer_get_bounds(cell);
   bool selected = menu_cell_layer_is_highlighted(cell);
   const char *sub = r->sub[0] ? r->sub : NULL;
 
 #if defined(PBL_ROUND)
   menu_cell_basic_draw(g, cell, r->title, selected ? sub : NULL, NULL);
 #else
+  GRect b = layer_get_bounds(cell);
   int dot_w = (r->flags & ROW_ON) ? 14 : 0;
   GRect area = GRect(0, 0, b.size.w - dot_w, b.size.h);
   graphics_context_set_text_color(g, selected ? THEME_HIGHLIGHT_FG : GColorBlack);

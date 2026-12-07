@@ -11,3 +11,10 @@
 #define THEME_SUB_FG PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack)
 #define THEME_ON PBL_IF_COLOR_ELSE(GColorChromeYellow, GColorBlack)
 #define THEME_ACCENT PBL_IF_COLOR_ELSE(GColorVividCerulean, GColorBlack)
+
+// The SDK has no display-size helper. Emery (Pebble Time 2, 200x228) gets larger fonts and rows.
+#if defined(PBL_PLATFORM_EMERY)
+#define PBL_IF_DISPLAY_LARGE_ELSE(if_true, if_false) (if_true)
+#else
+#define PBL_IF_DISPLAY_LARGE_ELSE(if_true, if_false) (if_false)
+#endif

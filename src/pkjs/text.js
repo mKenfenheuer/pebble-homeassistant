@@ -1,6 +1,7 @@
 // Text helpers: Pebble system fonts cover Latin-1 and a few symbols, but no emoji.
 
-function stripUnsupported(str) {
+// keepLines keeps line breaks, for multi-line texts such as the detail view.
+function stripUnsupported(str, keepLines) {
   if (str === undefined || str === null) {
     return '';
   }
@@ -8,8 +9,15 @@ function stripUnsupported(str) {
   // Remove surrogate pairs (emoji), variation selectors and other symbols outside the fonts.
   str = str.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, '');
   str = str.replace(/[☀-➿️‍]/g, '');
-  // Markdown emphasis
-  str = str.replace(/\*\*|__/g, '').replace(/[*_`#>]/g, '');
+  // Markdown: headings, quotes, emphasis and code marks. Underscores inside words
+  // (entity ids such as light.wohnzimmer_decke) stay.
+  str = str.replace(/^[ \t]*#+[ \t]*/gm, '').replace(/^[ \t]*>[ \t]?/gm, '');
+  str = str.replace(/\*+|`/g, '');
+  str = str.replace(/(^|[^\w])_+(?=\w)/g, '$1').replace(/(\w)_+(?=[^\w]|$)/g, '$1');
+  if (keepLines) {
+    return str.split(/\r?\n/).map(function (l) { return l.replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, ''); })
+      .join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+|\n+$/g, '');
+  }
   return str.replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
 }
 
@@ -22,8 +30,8 @@ function utf8Length(ch) {
 
 // Truncate to a byte budget (including the trailing NUL on the watch) without
 // splitting a multi-byte character. Adds an ellipsis when shortened.
-function truncate(str, maxBytes) {
-  str = stripUnsupported(str);
+function truncate(str, maxBytes, keepLines) {
+  str = stripUnsupported(str, keepLines);
   var bytes = 0;
   for (var i = 0; i < str.length; i++) {
     bytes += utf8Length(str[i]);
