@@ -1,13 +1,13 @@
 [
  {
-  "entity_id": "weather.garten_kurten",
+  "entity_id": "weather.home",
   "state": "cloudy",
   "last_changed": "2026-12-07T17:24:00+00:00",
   "attributes": {
    "temperature_unit": "°C",
    "temperature": 0.2,
    "humidity": 95,
-   "friendly_name": "Kürten"
+   "friendly_name": "Zuhause"
   }
  },
  {
@@ -26,16 +26,16 @@
   "last_changed": "2026-12-07T17:24:00+00:00",
   "attributes": {
    "restored": true,
-   "friendly_name": "NUC9i5QNX"
+   "friendly_name": "NAS"
   }
  },
  {
-  "entity_id": "switch.max_pc",
+  "entity_id": "switch.desktop_pc",
   "state": "unavailable",
   "last_changed": "2026-12-07T17:24:00+00:00",
   "attributes": {
    "restored": true,
-   "friendly_name": "Max-PC"
+   "friendly_name": "Desktop-PC"
   }
  },
  {
@@ -149,7 +149,7 @@
   "attributes": {
    "unit_of_measurement": "%",
    "device_class": "battery",
-   "friendly_name": "i4 Ladestand"
+   "friendly_name": "Auto Ladestand"
   }
  },
  {
@@ -183,21 +183,21 @@
   }
  },
  {
-  "entity_id": "script.telefon_suchen_max",
+  "entity_id": "script.telefon_suchen_alex",
   "state": "off",
   "last_changed": "2026-12-07T17:24:00+00:00",
   "attributes": {
    "mode": "single",
-   "friendly_name": "Telefon suchen – Max"
+   "friendly_name": "Telefon suchen – Alex"
   }
  },
  {
-  "entity_id": "script.telefon_suchen_dominique",
+  "entity_id": "script.telefon_suchen_sam",
   "state": "off",
   "last_changed": "2026-12-07T17:24:00+00:00",
   "attributes": {
    "mode": "single",
-   "friendly_name": "Telefon suchen – Dominique"
+   "friendly_name": "Telefon suchen – Sam"
   }
  },
  {
@@ -209,19 +209,19 @@
   }
  },
  {
-  "entity_id": "person.maximilian_kenfenheuer",
+  "entity_id": "person.alex",
   "state": "home",
   "last_changed": "2026-12-07T17:24:00+00:00",
   "attributes": {
-   "friendly_name": "Maximilian Kenfenheuer"
+   "friendly_name": "Alex"
   }
  },
  {
-  "entity_id": "person.dominique_birk",
+  "entity_id": "person.sam",
   "state": "home",
   "last_changed": "2026-12-07T17:24:00+00:00",
   "attributes": {
-   "friendly_name": "Dominique Birk"
+   "friendly_name": "Sam"
   }
  },
  {

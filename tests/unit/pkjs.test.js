@@ -14,7 +14,7 @@ function stateMap() {
   fake.load('states.json').forEach(function (s) { m[s.entity_id] = s; });
   return m;
 }
-var config = fake.load('dashboard-zuhause.json');
+var config = fake.load('dashboard.json');
 
 test('Übersicht: sections follow the headings and hide the empty "Offen" filter', function () {
   var sections = dashboard.flattenView(config.views[0], stateMap());
@@ -48,10 +48,10 @@ test('state formatting in German', function () {
   assert.strictEqual(format.describe('sensor.gw1100a_humidity', s['sensor.gw1100a_humidity']).sub, '95 %');
   assert.strictEqual(format.describe('climate.fussbodenheizung_wohnzimmer', s['climate.fussbodenheizung_wohnzimmer']).sub, 'Heizt · 22,5 → 22,5 °C');
   assert.strictEqual(format.describe('binary_sensor.hausture_door', s['binary_sensor.hausture_door']).sub, 'Geschlossen');
-  assert.strictEqual(format.describe('person.dominique_birk', s['person.dominique_birk']).sub, 'Zuhause');
+  assert.strictEqual(format.describe('person.sam', s['person.sam']).sub, 'Zuhause');
   assert.strictEqual(format.describe('alarm_control_panel.alarm', s['alarm_control_panel.alarm']).sub, 'Unscharf');
   assert.strictEqual(format.describe('light.alle_lichter', s['light.alle_lichter']).sub, 'An · 67 %');
-  var unavailable = format.describe('switch.max_pc', s['switch.max_pc']);
+  var unavailable = format.describe('switch.desktop_pc', s['switch.desktop_pc']);
   assert.strictEqual(unavailable.sub, 'Nicht verfügbar');
   assert.strictEqual(unavailable.flags, format.ROW_UNAVAILABLE);
 });
@@ -72,9 +72,9 @@ test('primary actions follow the dashboard tap_action', function () {
   var pump = actions.primary(find('switch.gosund_sp1_04_gosund_sp1_04_relay'), s);
   assert.strictEqual(pump.service, 'switch.toggle');
   assert.strictEqual(pump.confirm, 'Hauswasserwerk wirklich schalten?');
-  var script = actions.primary(find('script.telefon_suchen_max'), s);
+  var script = actions.primary(find('script.telefon_suchen_alex'), s);
   assert.strictEqual(script.service, 'script.turn_on');
-  assert.deepStrictEqual(script.data, { entity_id: 'script.telefon_suchen_max' });
+  assert.deepStrictEqual(script.data, { entity_id: 'script.telefon_suchen_alex' });
   assert.strictEqual(script.confirm, null);
   assert.strictEqual(actions.primary(find('automation.haushalt_roborock_tiefenreinigung_wohnung'), s), null);
   assert.strictEqual(actions.primary(find('sensor.gw1100a_humidity'), s), null);

@@ -25,7 +25,7 @@ def load(name):
 class MockHA:
     def __init__(self, log_path):
         self.states = {s["entity_id"]: s for s in load("states.json")}
-        self.config = load("dashboard-zuhause.json")
+        self.config = load("dashboard.json")
         self.log_path = pathlib.Path(log_path)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self.clients = set()

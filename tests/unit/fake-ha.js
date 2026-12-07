@@ -9,7 +9,7 @@ function load(name) {
 function FakeHA() {
   this.calls = [];
   this.states = load('states.json');
-  this.config = load('dashboard-zuhause.json');
+  this.config = load('dashboard.json');
   this.eventHandler = null;
 }
 FakeHA.prototype.connect = function () { var self = this; setImmediate(function () { self.onReady(); }); };
