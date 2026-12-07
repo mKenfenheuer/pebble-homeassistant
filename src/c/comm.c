@@ -81,6 +81,15 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     case MSG_READY:
       list_window_phone_ready();
       break;
+    case MSG_OPEN:
+      list_window_open(prv_int(iter, MESSAGE_KEY_level, 0), idx);
+      break;
+    case MSG_FOCUS:
+      list_window_focus(prv_int(iter, MESSAGE_KEY_level, 0), prv_int(iter, MESSAGE_KEY_sec, 0));
+      break;
+    case MSG_CODE:
+      dialogs_code(idx, prv_str(iter, MESSAGE_KEY_title));
+      break;
     case MSG_LIST_BEGIN:
       list_window_begin(prv_int(iter, MESSAGE_KEY_level, 0), idx,
                         prv_str(iter, MESSAGE_KEY_title),
@@ -89,7 +98,9 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     case MSG_SECTION:
       list_window_add_section(prv_int(iter, MESSAGE_KEY_level, 0),
                               prv_int(iter, MESSAGE_KEY_sec, 0),
-                              prv_str(iter, MESSAGE_KEY_title));
+                              prv_str(iter, MESSAGE_KEY_title),
+                              prv_str(iter, MESSAGE_KEY_sub),
+                              prv_int(iter, MESSAGE_KEY_flags, 0));
       break;
     case MSG_ROWS: {
       int level = prv_int(iter, MESSAGE_KEY_level, 0);
@@ -125,7 +136,8 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
     case MSG_ADJUST:
       dialogs_adjust(idx, prv_str(iter, MESSAGE_KEY_title), prv_str(iter, MESSAGE_KEY_sub),
                      prv_int(iter, MESSAGE_KEY_value, 0), prv_int(iter, MESSAGE_KEY_vmin, 0),
-                     prv_int(iter, MESSAGE_KEY_vmax, 100), prv_int(iter, MESSAGE_KEY_vstep, 1));
+                     prv_int(iter, MESSAGE_KEY_vmax, 100), prv_int(iter, MESSAGE_KEY_vstep, 1),
+                     prv_int(iter, MESSAGE_KEY_flags, 0));
       break;
     default:
       APP_LOG(APP_LOG_LEVEL_WARNING, "unknown cmd %d", cmd);

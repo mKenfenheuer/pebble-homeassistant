@@ -5,15 +5,20 @@ var actions = require('./actions');
 var text = require('./text');
 
 var CMD = {
-  GET_DASHBOARDS: 1, GET_VIEWS: 2, GET_VIEW: 3, PRIMARY: 4, GET_OPTIONS: 5, OPTION: 6,
-  SET_VALUE: 7, GET_DETAIL: 8, CONFIRMED: 10, VIEW_CLOSED: 11
+  GET_DASHBOARDS: 1, GET_DASHBOARD: 2, PRIMARY: 4, GET_OPTIONS: 5, OPTION: 6,
+  SET_VALUE: 7, GET_DETAIL: 8, CONFIRMED: 10, VIEW_CLOSED: 11, CODE: 12
 };
 var MSG = {
   LIST_BEGIN: 101, SECTION: 102, ROWS: 103, LIST_END: 104, TOAST: 105, ADJUST: 106, DETAIL: 107,
-  ROW_UPDATE: 108, ERROR: 109, CONFIRM: 110, READY: 111
+  ROW_UPDATE: 108, ERROR: 109, CONFIRM: 110, READY: 111, OPEN: 112,
+  FOCUS: 113, CODE: 114
 };
-var LEVEL = { DASHBOARDS: 0, VIEWS: 1, ITEMS: 2, OPTIONS: 3 };
+// Level 1 (a separate view list) is gone: a dashboard shows all its views in one list.
+var LEVEL = { DASHBOARDS: 0, ITEMS: 2, OPTIONS: 3 };
+var SECTION_VIEW = 1;   // section flag: first section of a view, sub carries the view title
+var MAX_ROWS = 150;     // rows of one dashboard on the watch
 var ROW_PRIMARY = 1;
+var ADJUST_TIME = 1;    // adjust dialog flag: value is minutes, shown as HH:MM
 var TITLE_BYTES = 32;
 var SUB_BYTES = 36;
 var ROWS_PER_MESSAGE = 6;
@@ -26,14 +31,18 @@ function App(opts) {
   this.ha = null;
   this.states = {};
   this.dashboards = [];   // [{ title, url_path, config }]
-  this.dashboard = null;
-  this.view = null;
-  this.items = [];        // flat list of items of the open view
+  this.dashboard = null;   // open dashboard
+  this.defaultPanel = undefined; // url_path of Home Assistant's default dashboard, null = built-in
+  this.items = [];        // flat list of items of the open dashboard (all views)
+  this.viewSections = []; // view key -> first section index, for the start view
   this.pendingConfirm = null;
   this.pendingOptions = null;
   this.stateSub = null;
   this.connected = false;
   this.waiting = [];      // requests that arrived before the connection was ready
+  this.startPending = true; // open the configured start dashboard/view once per launch
+  this.startView = null;    // view key to scroll to once the start dashboard's list has arrived
+  this.pendingCode = null;
 }
 
 App.prototype.start = function () {
@@ -45,7 +54,10 @@ App.prototype.start = function () {
 };
 
 App.prototype.updateSettings = function (settings) {
+  var old = this.settings || {};
   this.settings = settings;
+  // A new start target applies right away; a reconnect with the same target does not jump around.
+  if (JSON.stringify(old.start || null) !== JSON.stringify(settings.start || null)) this.startPending = true;
   if (this.ha) this.ha.close();
   this.connected = false;
   this.ha = null;
@@ -98,8 +110,8 @@ App.prototype.onWatchMessage = function (payload) {
   }
   switch (cmd) {
     case CMD.GET_DASHBOARDS: return this.sendDashboards();
-    case CMD.GET_VIEWS: return this.sendViews(idx);
-    case CMD.GET_VIEW: return this.sendView(idx);
+    case CMD.GET_DASHBOARD: return this.sendDashboard(idx);
+    case CMD.CODE: return this.runWithCode(idx, value);
     case CMD.PRIMARY: return this.runPrimary(idx);
     case CMD.GET_OPTIONS: return this.sendOptions(idx);
     case CMD.OPTION: return this.runOption(idx, value);
@@ -108,7 +120,7 @@ App.prototype.onWatchMessage = function (payload) {
     case CMD.CONFIRMED: return this.runConfirmed(idx, value);
     case CMD.VIEW_CLOSED:
       this.dropLevel(LEVEL.ITEMS);
-      this.view = null;
+      this.dashboard = null;
       this.items = [];
       return null;
   }
@@ -125,7 +137,12 @@ App.prototype.sendList = function (level, parent, title, sections) {
   var named = sections.length > 1 || (sections.length === 1 && sections[0].title);
   if (named) {
     sections.forEach(function (s, i) {
-      self.send({ cmd: MSG.SECTION, level: level, sec: i, title: text.truncate(s.title || '', 28) });
+      var msg = { cmd: MSG.SECTION, level: level, sec: i, title: text.truncate(s.title || '', 28) };
+      if (s.view) {
+        msg.flags = SECTION_VIEW;
+        msg.sub = text.truncate(s.view, 28);
+      }
+      self.send(msg);
     });
   }
   var batch = [];
@@ -171,6 +188,12 @@ App.prototype.loadDashboards = function (callback) {
         if (!e && config && config.views && config.views.length) {
           c.config = config;
           result[i] = c;
+        } else if (!c.url_path) {
+          // Built-in dashboard in auto-generated mode: list the controllable entities instead.
+          c.config = dashboard.autoDashboard(self.states);
+          c.auto = true;
+          c.title = c.config.title;
+          result[i] = c;
         }
         if (--remaining === 0) {
           callback(result.filter(function (x) { return !!x; }));
@@ -190,25 +213,113 @@ App.prototype.sendDashboards = function () {
     self.sendList(LEVEL.DASHBOARDS, -1, 'Home Assistant', [{
       title: '',
       rows: list.map(function (d, i) {
-        return { idx: i, title: d.title, sub: d.config.views.length + (d.config.views.length === 1 ? ' Ansicht' : ' Ansichten') };
+        return { idx: i, title: d.title, sub: d.auto ? 'Steuerbare Entitäten' : d.config.views.length + (d.config.views.length === 1 ? ' Ansicht' : ' Ansichten') };
       })
     }]);
+    self.openStartDashboard();
   });
 };
 
-App.prototype.sendViews = function (dashIdx) {
+// Start target: settings.start = { dashboard: url_path or 'lovelace', view: path or '#index' }, or
+// nothing for Home Assistant's default dashboard.
+function dashKey(d) {
+  return d.url_path || 'lovelace';
+}
+
+App.prototype.openStartDashboard = function () {
+  if (!this.startPending) return;
+  this.startPending = false;
+  var self = this;
+  var start = (this.settings && this.settings.start) || {};
+  var open = function (key) {
+    var idx = -1;
+    self.dashboards.forEach(function (d, i) { if (idx < 0 && dashKey(d) === key) idx = i; });
+    if (idx < 0) return start.dashboard ? self.toast('Start-Dashboard nicht gefunden') : null;
+    self.startView = start.dashboard ? (start.view || null) : null;
+    self.send({ cmd: MSG.OPEN, level: LEVEL.DASHBOARDS, idx: idx });
+    return null;
+  };
+  if (start.dashboard) return open(start.dashboard);
+  if (this.defaultPanel !== undefined) return open(this.defaultPanel || 'lovelace');
+  if (!this.ha.getDefaultPanel) return open('lovelace');
+  this.ha.getDefaultPanel(function (panel) {
+    self.defaultPanel = panel || null;
+    open(self.defaultPanel || 'lovelace');
+  });
+  return null;
+};
+
+function viewKey(view, index) {
+  return view.path ? String(view.path) : '#' + index;
+}
+
+function visibleViews(config) {
+  var out = [];
+  (config.views || []).forEach(function (v, i) { if (!v.subview) out.push({ view: v, index: i }); });
+  return out;
+}
+
+// Choices for the settings page, from the dashboards the watch has loaded.
+App.prototype.startChoices = function () {
+  var out = [];
+  this.dashboards.forEach(function (d) {
+    var key = dashKey(d);
+    var views = visibleViews(d.config);
+    out.push({ group: d.title, label: d.title + (views.length > 1 ? ' (oben)' : ''), dashboard: key, view: '' });
+    if (views.length > 1) {
+      views.forEach(function (v) {
+        out.push({ group: d.title, label: dashboard.viewTitle(v.view, v.index), dashboard: key, view: viewKey(v.view, v.index) });
+      });
+    }
+  });
+  return out;
+};
+
+// One list for the whole dashboard: every view's sections in order. The first section of a view
+// carries the view title, which the watch draws as a coloured divider.
+App.prototype.sendDashboard = function (dashIdx) {
   var d = this.dashboards[dashIdx];
   if (!d) return this.error('Dashboard nicht gefunden');
-  this.dashboard = d;
   var self = this;
+  var build = function () {
+    self.dashboard = d;
+    var views = visibleViews(d.config);
+    var showViews = views.length > 1;
+    var sections = [];
+    var total = 0;
+    views.forEach(function (v) {
+      var first = true;
+      dashboard.flattenView(v.view, self.states).forEach(function (s) {
+        if (total >= MAX_ROWS) return;
+        var items = s.items.slice(0, MAX_ROWS - total);
+        total += items.length;
+        var sec = { title: s.title, items: items };
+        if (first && showViews) {
+          sec.view = dashboard.viewTitle(v.view, v.index);
+          sec.viewKey = viewKey(v.view, v.index);
+        }
+        first = false;
+        sections.push(sec);
+      });
+    });
+    self.renderSections(LEVEL.ITEMS, dashIdx, d.title, sections, function () {
+      var key = self.startView;
+      self.startView = null;
+      if (!key) return;
+      if (self.viewSections[key] === undefined) return self.toast('Start-Ansicht nicht gefunden');
+      self.send({ cmd: MSG.FOCUS, level: LEVEL.ITEMS, sec: self.viewSections[key] });
+    });
+  };
+  if (d.auto) {
+    d.config = dashboard.autoDashboard(this.states);
+    return build();
+  }
   // Reload the config so changes in Home Assistant show up without restarting the app.
   this.ha.getDashboardConfig(d.url_path, function (err, config) {
     if (!err && config && config.views) d.config = config;
-    var rows = d.config.views.map(function (v, i) {
-      return { idx: i, title: dashboard.viewTitle(v, i), sub: '' };
-    }).filter(function (r, i) { return !d.config.views[i].subview; });
-    self.sendList(LEVEL.VIEWS, dashIdx, d.title, [{ title: '', rows: rows }]);
+    build();
   });
+  return null;
 };
 
 App.prototype.rowFor = function (item, idx) {
@@ -228,35 +339,39 @@ App.prototype.rowFor = function (item, idx) {
   return row;
 };
 
-App.prototype.sendView = function (viewIdx) {
+// Renders templated markdown cards (e.g. warnings), then sends the sections as a list.
+App.prototype.renderSections = function (level, parent, title, sections, done) {
   var self = this;
-  var d = this.dashboard;
-  var view = d && d.config.views[viewIdx];
-  if (!view) return this.error('Ansicht nicht gefunden');
-  this.view = { index: viewIdx, title: dashboard.viewTitle(view, viewIdx) };
-  var sections = dashboard.flattenView(view, this.states);
   var items = [];
   sections.forEach(function (s) { s.items.forEach(function (it) { items.push(it); }); });
   this.items = items;
-
-  // Render templated markdown cards first (e.g. warnings), then send.
   var templated = items.filter(function (it) { return it.markdown && /\{\{|\{%/.test(it.markdown); });
   var remaining = templated.length;
   var finish = function () {
     var idx = 0;
-    var out = sections.map(function (s) {
+    var out = [];
+    var pending = null; // view divider waiting for the first non-empty section of its view
+    self.viewSections = {};
+    sections.forEach(function (s) {
+      if (s.view) pending = { title: s.view, key: s.viewKey };
       var rows = [];
       s.items.forEach(function (it) {
         var i = idx++;
         if (it.markdown && it.renderedText === '') return; // template rendered to nothing
         rows.push(self.rowFor(it, i));
       });
-      return { title: s.title, rows: rows };
-    }).filter(function (s) { return s.rows.length; });
-    if (!out.length) {
-      out = [{ title: '', rows: [] }];
-    }
-    self.sendList(LEVEL.ITEMS, viewIdx, self.view.title, out);
+      if (!rows.length) return;
+      var sec = { title: s.title, rows: rows };
+      if (pending) {
+        sec.view = pending.title;
+        self.viewSections[pending.key] = out.length;
+        pending = null;
+      }
+      out.push(sec);
+    });
+    if (!out.length) out = [{ title: '', rows: [] }];
+    self.sendList(level, parent, title, out);
+    if (done) done();
   };
   if (!remaining) return finish();
   templated.forEach(function (it) {
@@ -274,7 +389,7 @@ App.prototype.onStateChanged = function (data) {
   if (!data || !data.entity_id) return;
   if (data.new_state) this.states[data.entity_id] = data.new_state;
   else delete this.states[data.entity_id];
-  if (!this.view) return;
+  if (!this.dashboard) return;
   var self = this;
   this.items.forEach(function (it, i) {
     if (it.entity === data.entity_id) {
@@ -295,10 +410,21 @@ App.prototype.execute = function (action, item) {
     return this.send({
       cmd: MSG.ADJUST, idx: this.items.indexOf(item), title: text.truncate(actions.itemName(item, this.states), 32),
       sub: text.truncate(a.unit || '', 12), value: Math.round(Number(a.value) * 10),
-      vmin: Math.round(Number(a.min) * 10), vmax: Math.round(Number(a.max) * 10), vstep: Math.max(1, Math.round(Number(a.step) * 10))
+      vmin: Math.round(Number(a.min) * 10), vmax: Math.round(Number(a.max) * 10), vstep: Math.max(1, Math.round(Number(a.step) * 10)),
+      flags: a.kind === 'time' ? ADJUST_TIME : 0
     });
   }
-  this.ha.callService(action.service, action.data, function (err) {
+  if (action.code && action.codeValue === undefined) {
+    this.pendingCode = { item: item, action: action };
+    return this.send({ cmd: MSG.CODE, idx: this.items.indexOf(item), title: text.truncate(actions.itemName(item, this.states) + ': ' + action.code, 32) });
+  }
+  var data = action.data;
+  if (action.codeValue !== undefined) {
+    data = {};
+    for (var k in action.data) data[k] = action.data[k];
+    data.code = action.codeValue;
+  }
+  this.ha.callService(action.service, data, function (err) {
     if (err) {
       self.toast(err.message || 'Fehler', 2);
     } else {
@@ -367,8 +493,31 @@ App.prototype.setValue = function (idx, value) {
   if (!p || this.items.indexOf(p.item) !== idx) return this.error('Eintrag nicht gefunden');
   this.pendingAdjust = null;
   var data = { entity_id: p.adjust.entity };
-  data[p.adjust.field] = value / 10;
+  var v = value / 10;
+  if (p.adjust.kind === 'time') {
+    var minutes = Math.round(v);
+    data[p.adjust.field] = pad2(Math.floor(minutes / 60)) + ':' + pad2(minutes % 60) + ':00';
+  } else {
+    data[p.adjust.field] = p.adjust.scale ? Math.round(v * p.adjust.scale * 1000) / 1000 : v;
+  }
   return this.execute({ label: 'Wert', service: p.adjust.service, data: data }, p.item);
+};
+
+function pad2(n) {
+  return (n < 10 ? '0' : '') + n;
+}
+
+// The watch sends the digits with a leading 1, so codes keep their leading zeros: 10042 = "0042".
+App.prototype.runWithCode = function (idx, value) {
+  var p = this.pendingCode;
+  this.pendingCode = null;
+  if (!p || this.items.indexOf(p.item) !== idx) return this.error('Eingabe abgelaufen');
+  var digits = String(value);
+  if (digits.charAt(0) !== '1' || digits.length < 2) return this.error('Ungültiger Code');
+  var action = {};
+  for (var k in p.action) action[k] = p.action[k];
+  action.codeValue = digits.substring(1);
+  return this.execute(action, p.item);
 };
 
 App.prototype.sendDetail = function (idx) {

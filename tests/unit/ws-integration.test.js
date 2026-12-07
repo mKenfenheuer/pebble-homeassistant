@@ -33,9 +33,10 @@ test('end to end against the mock Home Assistant', async function (t) {
   await waitFor(function (m) { return m.cmd === App.MSG.READY; });
   app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
   await waitFor(function (m) { return m.cmd === App.MSG.LIST_END && m.level === 0; });
-  app.onWatchMessage({ cmd: App.CMD.GET_VIEWS, idx: 0 });
-  await waitFor(function (m) { return m.cmd === App.MSG.LIST_END && m.level === 1; });
-  app.onWatchMessage({ cmd: App.CMD.GET_VIEW, idx: 0 });
+  // The mock names "dashboard-zuhause" as default; the app opens it by itself.
+  var open = await waitFor(function (m) { return m.cmd === App.MSG.OPEN; });
+  assert.strictEqual(app.dashboards[open.idx].url_path, 'dashboard-zuhause');
+  app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARD, idx: open.idx });
   await waitFor(function (m) { return m.cmd === App.MSG.LIST_END && m.level === 2; });
   var urlaubIdx = app.items.findIndex(function (i) { return i.entity === 'input_boolean.urlaub'; });
   app.onWatchMessage({ cmd: App.CMD.PRIMARY, idx: urlaubIdx });
@@ -47,5 +48,20 @@ test('end to end against the mock Home Assistant', async function (t) {
   await waitFor(function (m) { return m.cmd === App.MSG.TOAST; });
   var calls = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
   assert.deepStrictEqual([calls[0].domain, calls[0].service, calls[0].target], ['input_boolean', 'toggle', { entity_id: 'input_boolean.urlaub' }]);
+  // Alarm panel with code_format: the mock only accepts the right code.
+  var alarmIdx = app.items.findIndex(function (i) { return i.entity === 'alarm_control_panel.alarm'; });
+  app.onWatchMessage({ cmd: App.CMD.GET_OPTIONS, idx: alarmIdx });
+  var disarm = app.pendingOptions.options.findIndex(function (o) { return o.label === 'Unscharf'; });
+  sent.length = 0;
+  app.onWatchMessage({ cmd: App.CMD.OPTION, idx: alarmIdx, value: disarm });
+  await waitFor(function (m) { return m.cmd === App.MSG.CODE; });
+  app.onWatchMessage({ cmd: App.CMD.CODE, idx: alarmIdx, value: 19999 });
+  var wrong = await waitFor(function (m) { return m.cmd === App.MSG.TOAST; });
+  assert.ok(/Falscher Code/.test(wrong.text), wrong.text);
+  app.onWatchMessage({ cmd: App.CMD.OPTION, idx: alarmIdx, value: disarm });
+  sent.length = 0;
+  app.onWatchMessage({ cmd: App.CMD.CODE, idx: alarmIdx, value: 11234 });
+  var ok = await waitFor(function (m) { return m.cmd === App.MSG.TOAST; });
+  assert.strictEqual(ok.text, 'Erledigt');
   app.ha.close();
 });

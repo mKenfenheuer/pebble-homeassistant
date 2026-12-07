@@ -4,12 +4,15 @@
 #include "theme.h"
 #include "dialogs.h"
 
-#define MAX_ROWS 80
-#define MAX_SECTIONS 16
+// A dashboard list holds all its views; the other lists stay small to save RAM on basalt.
+#define MAX_ROWS_ITEMS 150
+#define MAX_ROWS_OTHER 40
+#define MAX_SECTIONS 40
 #define TITLE_LEN 32
 #define SUB_LEN 36
 #define SECTION_LEN 28
 #define HEADER_H 26
+#define VIEW_H 24
 
 typedef struct {
   char title[TITLE_LEN];
@@ -29,9 +32,12 @@ typedef struct {
   bool complete;
   char title[TITLE_LEN];
   char status_text[64];
-  Row rows[MAX_ROWS];
+  Row *rows;
+  uint8_t row_cap;
   uint8_t row_count;
   char sections[MAX_SECTIONS][SECTION_LEN];
+  // View title of a section that starts a view, else empty
+  char views[MAX_SECTIONS][SECTION_LEN];
   uint8_t section_count;
 } ListWin;
 
@@ -39,6 +45,7 @@ typedef struct {
 static ListWin *s_stack[MAX_DEPTH];
 static int s_depth;
 static bool s_phone_ready;
+static bool s_animate = true;  // false while the phone opens the start dashboard
 
 static ListWin *prv_find(int level) {
   for (int i = s_depth - 1; i >= 0; i--) {
@@ -108,27 +115,47 @@ static uint16_t prv_get_num_rows(MenuLayer *menu, uint16_t sec, void *ctx) {
   return prv_rows_in_section((ListWin *)ctx, sec);
 }
 
+// A section header is a view divider (accent colour, view title), a section title (grey), or both.
 static int16_t prv_get_header_height(MenuLayer *menu, uint16_t sec, void *ctx) {
   ListWin *lw = ctx;
-  if (lw->section_count == 0 || lw->sections[sec][0] == '\0') {
+  if (lw->section_count == 0 || sec >= lw->section_count) {
     return 0;
   }
-  return HEADER_H;
+  int h = 0;
+  if (lw->views[sec][0] != '\0') {
+    h += VIEW_H;
+  }
+  if (lw->sections[sec][0] != '\0') {
+    h += HEADER_H;
+  }
+  return h;
 }
 
 static void prv_draw_header(GContext *g, const Layer *cell, uint16_t sec, void *ctx) {
   ListWin *lw = ctx;
-  if (lw->section_count == 0) {
+  if (lw->section_count == 0 || sec >= lw->section_count) {
     return;
   }
   GRect b = layer_get_bounds(cell);
-  graphics_context_set_fill_color(g, THEME_HEADER_BG);
-  graphics_fill_rect(g, b, 0, GCornerNone);
-  graphics_context_set_text_color(g, THEME_HEADER_FG);
-  GRect text = GRect(PBL_IF_ROUND_ELSE(0, 6), 2, b.size.w - PBL_IF_ROUND_ELSE(0, 12), b.size.h - 2);
-  graphics_draw_text(g, lw->sections[sec], fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD), text,
-                     GTextOverflowModeTrailingEllipsis,
-                     PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft), NULL);
+  int y = 0;
+  int x = PBL_IF_ROUND_ELSE(0, 6);
+  int w = b.size.w - PBL_IF_ROUND_ELSE(0, 12);
+  GTextAlignment align = PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft);
+  if (lw->views[sec][0] != '\0') {
+    graphics_context_set_fill_color(g, THEME_VIEW_BG);
+    graphics_fill_rect(g, GRect(0, 0, b.size.w, VIEW_H), 0, GCornerNone);
+    graphics_context_set_text_color(g, THEME_VIEW_FG);
+    graphics_draw_text(g, lw->views[sec], fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                       GRect(x, 0, w, VIEW_H), GTextOverflowModeTrailingEllipsis, align, NULL);
+    y = VIEW_H;
+  }
+  if (lw->sections[sec][0] != '\0') {
+    graphics_context_set_fill_color(g, THEME_HEADER_BG);
+    graphics_fill_rect(g, GRect(0, y, b.size.w, HEADER_H), 0, GCornerNone);
+    graphics_context_set_text_color(g, THEME_HEADER_FG);
+    graphics_draw_text(g, lw->sections[sec], fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                       GRect(x, y + 2, w, HEADER_H - 2), GTextOverflowModeTrailingEllipsis, align, NULL);
+  }
 }
 
 static int16_t prv_get_cell_height(MenuLayer *menu, MenuIndex *index, void *ctx) {
@@ -178,7 +205,7 @@ static void prv_draw_row(GContext *g, const Layer *cell, MenuIndex *index, void 
 #endif
 }
 
-static void prv_push(int level, int parent, const char *title);
+static void prv_push(int level, int parent, const char *title, bool animated);
 
 static void prv_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
   ListWin *lw = ctx;
@@ -188,12 +215,8 @@ static void prv_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
   }
   switch (lw->level) {
     case LEVEL_DASHBOARDS:
-      prv_push(LEVEL_VIEWS, r->idx, r->title);
-      comm_send(CMD_GET_VIEWS, r->idx, 0);
-      break;
-    case LEVEL_VIEWS:
-      prv_push(LEVEL_ITEMS, r->idx, r->title);
-      comm_send(CMD_GET_VIEW, r->idx, 0);
+      prv_push(LEVEL_ITEMS, r->idx, r->title, s_animate);
+      comm_send(CMD_GET_DASHBOARD, r->idx, 0);
       break;
     case LEVEL_ITEMS:
       if (r->flags & ROW_PRIMARY) {
@@ -219,7 +242,7 @@ static void prv_long_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
   if (!r || lw->level != LEVEL_ITEMS) {
     return;
   }
-  prv_push(LEVEL_OPTIONS, r->idx, r->title);
+  prv_push(LEVEL_OPTIONS, r->idx, r->title, true);
   comm_send(CMD_GET_OPTIONS, r->idx, 0);
 }
 
@@ -292,18 +315,24 @@ static void prv_window_unload(Window *window) {
     }
   }
   window_destroy(window);
+  free(lw->rows);
   free(lw);
 }
 
-static void prv_push(int level, int parent, const char *title) {
+static void prv_push(int level, int parent, const char *title, bool animated) {
   if (s_depth >= MAX_DEPTH) {
     return;
   }
   ListWin *lw = calloc(1, sizeof(ListWin));
-  if (!lw) {
+  int cap = level == LEVEL_ITEMS ? MAX_ROWS_ITEMS : MAX_ROWS_OTHER;
+  Row *rows = lw ? calloc(cap, sizeof(Row)) : NULL;
+  if (!lw || !rows) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "out of memory");
+    free(lw);
     return;
   }
+  lw->rows = rows;
+  lw->row_cap = cap;
   lw->level = level;
   lw->parent = parent;
   strncpy(lw->title, title, TITLE_LEN - 1);
@@ -314,11 +343,11 @@ static void prv_push(int level, int parent, const char *title) {
     .unload = prv_window_unload,
   });
   s_stack[s_depth++] = lw;
-  window_stack_push(lw->window, true);
+  window_stack_push(lw->window, animated);
 }
 
 void list_window_push_root(void) {
-  prv_push(LEVEL_DASHBOARDS, -1, "Home Assistant");
+  prv_push(LEVEL_DASHBOARDS, -1, "Home Assistant", true);
   ListWin *lw = prv_top();
   strncpy(lw->status_text, "Verbinde mit Telefon …", sizeof(lw->status_text));
   prv_refresh_status(lw);
@@ -350,13 +379,15 @@ void list_window_begin(int level, int parent, const char *title, int count) {
   }
 }
 
-void list_window_add_section(int level, int sec, const char *title) {
+void list_window_add_section(int level, int sec, const char *title, const char *view, int flags) {
   ListWin *lw = prv_find(level);
   if (!lw || sec >= MAX_SECTIONS) {
     return;
   }
   strncpy(lw->sections[sec], title, SECTION_LEN - 1);
   lw->sections[sec][SECTION_LEN - 1] = '\0';
+  strncpy(lw->views[sec], (flags & SECTION_VIEW) ? view : "", SECTION_LEN - 1);
+  lw->views[sec][SECTION_LEN - 1] = '\0';
   if (sec + 1 > lw->section_count) {
     lw->section_count = sec + 1;
   }
@@ -364,7 +395,7 @@ void list_window_add_section(int level, int sec, const char *title) {
 
 void list_window_add_row(int level, int idx, int sec, const char *title, const char *sub, int flags) {
   ListWin *lw = prv_find(level);
-  if (!lw || lw->row_count >= MAX_ROWS) {
+  if (!lw || lw->row_count >= lw->row_cap) {
     return;
   }
   Row *r = &lw->rows[lw->row_count++];
@@ -419,4 +450,40 @@ void list_window_error(const char *text) {
   strncpy(lw->status_text, text, sizeof(lw->status_text) - 1);
   menu_layer_reload_data(lw->menu);
   prv_refresh_status(lw);
+}
+
+void list_window_open(int level, int idx) {
+  ListWin *lw = prv_find(level);
+  if (!lw) {
+    return;
+  }
+  // Close whatever is open above that list, then select the row like a click would.
+  Window *top;
+  while ((top = window_stack_get_top_window()) && top != lw->window) {
+    window_stack_remove(top, false);
+  }
+  int sections = prv_num_sections(lw);
+  for (int sec = 0; sec < sections; sec++) {
+    int rows = prv_rows_in_section(lw, sec);
+    for (int row = 0; row < rows; row++) {
+      Row *r = prv_row_at(lw, sec, row);
+      if (r && r->idx == idx) {
+        MenuIndex index = MenuIndex(sec, row);
+        menu_layer_set_selected_index(lw->menu, index, MenuRowAlignCenter, false);
+        s_animate = false;
+        prv_select(lw->menu, &index, lw);
+        s_animate = true;
+        return;
+      }
+    }
+  }
+}
+
+// Scrolls to the first row of a section, e.g. the configured start view of a dashboard.
+void list_window_focus(int level, int sec) {
+  ListWin *lw = prv_find(level);
+  if (!lw || sec >= prv_num_sections(lw) || prv_rows_in_section(lw, sec) == 0) {
+    return;
+  }
+  menu_layer_set_selected_index(lw->menu, MenuIndex(sec, 0), MenuRowAlignCenter, false);
 }

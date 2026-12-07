@@ -1,5 +1,7 @@
 // Settings page, served as a data: URL so the app needs no web server.
-function page(current) {
+// choices: [{ group, label, dashboard, view }] from App.startChoices(); empty before the first connection.
+function page(current, choices) {
+  choices = choices || [];
   var url = (current && current.url) || '';
   var hasToken = !!(current && current.token);
   var html = '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">' +
@@ -8,7 +10,7 @@ function page(current) {
     'body{font-family:-apple-system,Roboto,sans-serif;margin:0;background:#f5f5f5;color:#212121}' +
     'header{background:#03a9f4;color:#fff;padding:16px;font-size:20px;font-weight:600}' +
     'main{padding:16px}label{display:block;font-weight:600;margin:16px 0 6px}' +
-    'input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #bdbdbd;border-radius:8px;font-size:16px}' +
+    'input,select{width:100%;background:#fff;box-sizing:border-box;padding:12px;border:1px solid #bdbdbd;border-radius:8px;font-size:16px}' +
     'p{font-size:14px;color:#616161}button{margin-top:24px;width:100%;padding:14px;border:0;border-radius:8px;' +
     'background:#03a9f4;color:#fff;font-size:17px;font-weight:600}.err{color:#c62828;display:none}' +
     '</style></head><body><header>Home Assistant</header><main><form id="f">' +
@@ -18,6 +20,9 @@ function page(current) {
     '<label for="token">Long-Lived Access Token</label>' +
     '<input id="token" name="token" type="password" autocomplete="off" placeholder="' + (hasToken ? 'Gespeichert, leer lassen zum Behalten' : 'Token einfügen') + '">' +
     '<p>Profil → Sicherheit → Langlebige Zugangstoken → Token erstellen.</p>' +
+    '<label for="start">Beim Start öffnen</label>' + startSelect(current && current.start, choices) +
+    '<p>' + (choices.length ? 'Die App startet in diesem Dashboard. Bei einer Ansicht springt sie direkt dorthin. Zurück zeigt alle Dashboards.'
+      : 'Dashboards erscheinen hier, sobald die App einmal mit Home Assistant verbunden war.') + '</p>' +
     '<p class="err" id="err">Bitte Adresse und Token angeben.</p>' +
     '<button type="submit" id="save">Speichern</button></form></main><script>' +
     'var hasToken=' + (hasToken ? 'true' : 'false') + ';' +
@@ -25,10 +30,35 @@ function page(current) {
     'document.getElementById("f").onsubmit=function(e){e.preventDefault();' +
     'var u=document.getElementById("url").value.trim(),t=document.getElementById("token").value.trim();' +
     'if(!u||(!t&&!hasToken)){document.getElementById("err").style.display="block";return;}' +
-    'var r=JSON.stringify({url:u,token:t});var base=q("return_to")||"pebblejs://close#";' +
+    'var s=document.getElementById("start").value;var r=JSON.stringify({url:u,token:t,start:s?JSON.parse(s):null});var base=q("return_to")||"pebblejs://close#";' +
     'location.href=base+encodeURIComponent(r);};' +
     '</script></body></html>';
   return 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
+}
+
+function startSelect(start, choices) {
+  var cur = start ? JSON.stringify({ dashboard: start.dashboard, view: start.view }) : '';
+  var html = '<select id="start" name="start"><option value="">Standard-Dashboard aus Home Assistant</option>';
+  var found = !cur;
+  var group = null;
+  choices.forEach(function (c) {
+    var val = JSON.stringify({ dashboard: c.dashboard, view: c.view });
+    if (c.group !== group) {
+      if (group !== null) html += '</optgroup>';
+      group = c.group;
+      html += '<optgroup label="' + escapeHtml(group) + '">';
+    }
+    var sel = val === cur;
+    if (sel) found = true;
+    html += '<option value="' + escapeHtml(val) + '"' + (sel ? ' selected' : '') + '>' + escapeHtml(c.label) + '</option>';
+  });
+  if (group !== null) html += '</optgroup>';
+  if (!found) {
+    // Keep a saved target the app has not loaded yet.
+    html += '<option value="' + escapeHtml(cur) + '" selected>Gespeichert: ' + escapeHtml(start.dashboard || 'Standard') +
+      (start.view ? ' / ' + escapeHtml(start.view) : '') + '</option>';
+  }
+  return html + '</select>';
 }
 
 function escapeHtml(s) {

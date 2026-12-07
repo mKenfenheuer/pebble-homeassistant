@@ -230,6 +230,32 @@ function flattenView(view, states) {
   return out;
 }
 
+// Stand-in for Home Assistant's auto-generated default dashboard: controllable entities by domain.
+var AUTO_DOMAINS = [
+  ['alarm_control_panel', 'Alarmanlagen'], ['lock', 'Schlösser'], ['cover', 'Rollläden und Tore'],
+  ['light', 'Licht'], ['switch', 'Schalter'], ['climate', 'Klima'], ['water_heater', 'Warmwasser'],
+  ['fan', 'Ventilatoren'], ['humidifier', 'Luftbefeuchter'], ['valve', 'Ventile'], ['media_player', 'Medien'],
+  ['vacuum', 'Saugroboter'], ['lawn_mower', 'Mähroboter'], ['scene', 'Szenen'], ['script', 'Skripte'],
+  ['button', 'Tasten'], ['input_boolean', 'Helfer: Schalter'], ['input_button', 'Helfer: Tasten'],
+  ['input_select', 'Helfer: Auswahl'], ['input_number', 'Helfer: Zahlen'], ['select', 'Auswahl'],
+  ['number', 'Zahlen'], ['timer', 'Timer'], ['counter', 'Zähler'], ['time', 'Uhrzeiten'], ['siren', 'Sirenen']
+];
+
+function autoDashboard(states) {
+  var cards = [];
+  AUTO_DOMAINS.forEach(function (d) {
+    var ids = Object.keys(states || {}).filter(function (id) {
+      return id.split('.')[0] === d[0] && states[id].state !== 'unavailable';
+    }).sort(function (a, b) {
+      var na = (states[a].attributes || {}).friendly_name || a;
+      var nb = (states[b].attributes || {}).friendly_name || b;
+      return na.localeCompare(nb);
+    });
+    if (ids.length) cards.push({ type: 'entities', title: d[1], entities: ids });
+  });
+  return { title: 'Alle Geräte', views: [{ title: 'Alle Geräte', path: 'auto', cards: cards }] };
+}
+
 function viewTitle(view, index) {
   return view.title || view.path || ('Ansicht ' + (index + 1));
 }
@@ -237,6 +263,7 @@ function viewTitle(view, index) {
 module.exports = {
   flattenView: flattenView,
   viewTitle: viewTitle,
+  autoDashboard: autoDashboard,
   checkConditions: checkConditions,
   MAX_ITEMS: MAX_ITEMS,
   MAX_SECTIONS: MAX_SECTIONS

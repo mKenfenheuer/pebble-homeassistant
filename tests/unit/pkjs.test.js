@@ -103,13 +103,13 @@ test('alarm options use the configured modes and always confirm', function () {
   assert.ok(opts[0].confirm);
 });
 
-function makeApp() {
+function makeApp(start) {
   var sent = [];
   var ha = new fake.FakeHA();
   var app = new App({
     createClient: function () { return ha; },
     send: function (m) { sent.push(m); },
-    settings: { url: 'http://ha.test:8123', token: 'x' }
+    settings: { url: 'http://ha.test:8123', token: 'x', start: start }
   });
   return { app: app, ha: ha, sent: sent };
 }
@@ -129,24 +129,45 @@ function rowsOf(sent) {
   return rows;
 }
 
-test('app: dashboards skip strategy and auto-generated dashboards', async function () {
+// Opens the Zuhause dashboard (index 1, after the built-in one) and returns its rows.
+function openZuhause(env) {
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARD, idx: 1 });
+  return rowsOf(env.sent);
+}
+
+test('app: dashboards skip strategy dashboards, the built-in one lists entities', async function () {
   var env = makeApp();
   await waitReady(env);
   env.sent.length = 0;
   env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
   var rows = rowsOf(env.sent);
-  assert.deepStrictEqual(rows.map(function (r) { return r.title; }), ['Zuhause']);
-  assert.strictEqual(rows[0].sub, '4 Ansichten');
+  assert.deepStrictEqual(rows.map(function (r) { return r.title; }), ['Alle Geräte', 'Zuhause']);
+  assert.strictEqual(rows[1].sub, '4 Ansichten');
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARD, idx: 0 });
+  var secs = env.sent.filter(function (m) { return m.cmd === App.MSG.SECTION; }).map(function (m) { return m.title; });
+  assert.ok(secs.indexOf('Licht') >= 0 && secs.indexOf('Rollläden und Tore') >= 0, secs.join(','));
+});
+
+test('app: a dashboard lists all views with a divider per view', async function () {
+  var env = makeApp();
+  await waitReady(env);
+  var rows = openZuhause(env);
+  var secs = env.sent.filter(function (m) { return m.cmd === App.MSG.SECTION; });
+  var views = secs.filter(function (m) { return m.flags === 1; }).map(function (m) { return m.sub; });
+  assert.deepStrictEqual(views, ['Übersicht', 'Klima & Energie', 'Aquarium', 'Technik']);
+  assert.strictEqual(secs[0].title, 'Status');
+  assert.ok(rows.length > 30, 'rows of all views: ' + rows.length);
+  var begin = env.sent.filter(function (m) { return m.cmd === App.MSG.LIST_BEGIN; })[0];
+  assert.deepStrictEqual([begin.level, begin.title], [App.LEVEL.ITEMS, 'Zuhause']);
 });
 
 test('app: confirm flow for Hauswasserwerk and live row update', async function () {
   var env = makeApp();
   await waitReady(env);
-  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
-  env.app.onWatchMessage({ cmd: App.CMD.GET_VIEWS, idx: 0 });
-  env.sent.length = 0;
-  env.app.onWatchMessage({ cmd: App.CMD.GET_VIEW, idx: 0 });
-  var rows = rowsOf(env.sent);
+  var rows = openZuhause(env);
   var pump = rows.filter(function (r) { return r.title === 'Hauswasserwerk'; })[0];
   assert.strictEqual(pump.sub, 'Aus');
   assert.ok(pump.flags & 1, 'has primary action');
@@ -165,37 +186,96 @@ test('app: confirm flow for Hauswasserwerk and live row update', async function 
   assert.strictEqual(upd.idx, pump.idx);
 });
 
+function optionsOf(env, idx) {
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.GET_OPTIONS, idx: idx });
+  return rowsOf(env.sent);
+}
+
+function pick(env, row, title) {
+  var opt = optionsOf(env, row.idx).filter(function (o) { return o.title === title; })[0];
+  assert.ok(opt, 'option ' + title);
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.OPTION, idx: row.idx, value: opt.idx });
+  return env.sent[0];
+}
+
 test('app: thermostat adjust sends set_temperature', async function () {
   var env = makeApp();
   await waitReady(env);
-  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
-  env.app.onWatchMessage({ cmd: App.CMD.GET_VIEWS, idx: 0 });
-  env.sent.length = 0;
-  env.app.onWatchMessage({ cmd: App.CMD.GET_VIEW, idx: 1 });
-  var row = rowsOf(env.sent).filter(function (r) { return r.title === 'Wohnzimmer' && /Heizt/.test(r.sub); })[0];
-  env.sent.length = 0;
-  env.app.onWatchMessage({ cmd: App.CMD.GET_OPTIONS, idx: row.idx });
-  var opts = rowsOf(env.sent);
-  var adj = opts.filter(function (o) { return o.title === 'Zieltemperatur …'; })[0];
-  env.sent.length = 0;
-  env.app.onWatchMessage({ cmd: App.CMD.OPTION, idx: row.idx, value: adj.idx });
-  var m = env.sent[0];
+  var row = openZuhause(env).filter(function (r) { return r.title === 'Wohnzimmer' && /Heizt/.test(r.sub); })[0];
+  var m = pick(env, row, 'Zieltemperatur …');
   assert.strictEqual(m.cmd, App.MSG.ADJUST);
-  assert.deepStrictEqual([m.value, m.vmin, m.vmax, m.vstep], [225, 50, 300, 5]);
+  assert.deepStrictEqual([m.value, m.vmin, m.vmax, m.vstep, m.flags], [225, 50, 300, 5, 0]);
   env.app.onWatchMessage({ cmd: App.CMD.SET_VALUE, idx: row.idx, value: 210 });
   assert.deepStrictEqual(env.ha.calls[0], { service: 'climate.set_temperature', data: { entity_id: 'climate.fussbodenheizung_wohnzimmer', temperature: 21 } });
+});
+
+test('app: alarm panel asks for the code and sends it', async function () {
+  var env = makeApp();
+  await waitReady(env);
+  var row = openZuhause(env).filter(function (r) { return r.title === 'Alarmanlage'; })[0];
+  var m = pick(env, row, 'Unscharf');
+  assert.strictEqual(m.cmd, App.MSG.CODE, 'code dialog instead of a confirmation');
+  assert.strictEqual(m.title, 'Alarmanlage: Unscharf');
+  assert.strictEqual(env.ha.calls.length, 0);
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.CODE, idx: row.idx, value: 11234 });
+  assert.deepStrictEqual(env.ha.calls[0], { service: 'alarm_control_panel.alarm_disarm', data: { entity_id: 'alarm_control_panel.alarm', code: '1234' } });
+  // Leading zeros survive the trip.
+  pick(env, row, 'Unscharf');
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.CODE, idx: row.idx, value: 10042 });
+  assert.strictEqual(env.ha.calls[1].data.code, '0042');
+  assert.ok(env.sent.some(function (x) { return x.cmd === App.MSG.TOAST && /Falscher Code/.test(x.text); }));
+  // Arming without code_arm_required needs no code.
+  m = pick(env, row, 'Scharf (abwesend)');
+  assert.strictEqual(m.cmd, App.MSG.CONFIRM);
+});
+
+test('app: cover position, media volume, time and lock with code', async function () {
+  var env = makeApp();
+  await waitReady(env);
+  var rows = openZuhause(env);
+  function row(t) { return rows.filter(function (r) { return r.title === t; })[0]; }
+
+  var cover = row('Rollladen');
+  assert.deepStrictEqual(optionsOf(env, cover.idx).map(function (o) { return o.title; }),
+    ['Umschalten', 'Öffnen', 'Schließen', 'Stopp', 'Position …', 'Details']);
+  var m = pick(env, cover, 'Position …');
+  assert.deepStrictEqual([m.cmd, m.value, m.vstep], [App.MSG.ADJUST, 400, 100]);
+  env.app.onWatchMessage({ cmd: App.CMD.SET_VALUE, idx: cover.idx, value: 700 });
+  assert.deepStrictEqual(env.ha.calls.pop(), { service: 'cover.set_cover_position', data: { entity_id: 'cover.rollladen_wohnzimmer', position: 70 } });
+
+  var speaker = row('Lautsprecher');
+  m = pick(env, speaker, 'Lautstärke …');
+  assert.strictEqual(m.value, 300);
+  env.app.onWatchMessage({ cmd: App.CMD.SET_VALUE, idx: speaker.idx, value: 450 });
+  assert.deepStrictEqual(env.ha.calls.pop(), { service: 'media_player.volume_set', data: { entity_id: 'media_player.wohnzimmer', volume_level: 0.45 } });
+
+  var alarm = row('Wecker');
+  m = pick(env, alarm, 'Uhrzeit …');
+  assert.deepStrictEqual([m.value, m.vstep, m.flags], [3900, 50, 1]);
+  env.app.onWatchMessage({ cmd: App.CMD.SET_VALUE, idx: alarm.idx, value: 4200 });
+  assert.deepStrictEqual(env.ha.calls.pop(), { service: 'time.set_value', data: { entity_id: 'time.wecker', time: '07:00:00' } });
+
+  var timer = row('Waschmaschine');
+  assert.ok(optionsOf(env, timer.idx).some(function (o) { return o.title === 'Starten'; }));
+
+  var lock = row('Haustür');
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.PRIMARY, idx: lock.idx });
+  assert.strictEqual(env.sent[0].cmd, App.MSG.CODE);
+  env.app.onWatchMessage({ cmd: App.CMD.CODE, idx: lock.idx, value: 11234 });
+  assert.deepStrictEqual(env.ha.calls.pop(), { service: 'lock.unlock', data: { entity_id: 'lock.haustur', code: '1234' } });
 });
 
 test('app: rendered markdown warning becomes a row', async function () {
   var env = makeApp();
   env.ha.states.forEach(function (s) { if (s.entity_id === 'switch.gosund_sp1_03_gosund_sp1_03_relay') s.state = 'off'; });
   await waitReady(env);
-  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
-  env.app.onWatchMessage({ cmd: App.CMD.GET_VIEWS, idx: 0 });
-  env.sent.length = 0;
-  env.app.onWatchMessage({ cmd: App.CMD.GET_VIEW, idx: 2 });
-  var rows = rowsOf(env.sent);
-  assert.ok(/^Hauptsteckdose ist aus/.test(rows[0].title), rows[0].title);
+  var rows = openZuhause(env);
+  assert.ok(rows.some(function (r) { return /^Hauptsteckdose ist aus/.test(r.title); }));
 });
 
 test('app: missing settings tells the watch what to do', function () {
@@ -204,4 +284,70 @@ test('app: missing settings tells the watch what to do', function () {
   app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
   assert.strictEqual(sent[0].cmd, App.MSG.ERROR);
   assert.ok(/Token/.test(sent[0].text));
+});
+
+test('app: starts in the default dashboard from Home Assistant', async function () {
+  var env = makeApp();
+  await waitReady(env);
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
+  var open = env.sent.filter(function (m) { return m.cmd === App.MSG.OPEN; });
+  assert.deepStrictEqual(open, [{ cmd: App.MSG.OPEN, level: App.LEVEL.DASHBOARDS, idx: 1 }]);
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARD, idx: 1 });
+  assert.strictEqual(env.sent.filter(function (m) { return m.cmd === App.MSG.FOCUS; }).length, 0);
+  // Back to the dashboard list does not jump again.
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
+  assert.strictEqual(env.sent.filter(function (m) { return m.cmd === App.MSG.OPEN; }).length, 0);
+});
+
+test('app: built-in dashboard when Home Assistant names none', async function () {
+  var env = makeApp();
+  env.ha.defaultPanel = null;
+  await waitReady(env);
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
+  var open = env.sent.filter(function (m) { return m.cmd === App.MSG.OPEN; });
+  assert.strictEqual(open[0].idx, 0);
+});
+
+test('app: configured start view scrolls to its divider', async function () {
+  var env = makeApp({ dashboard: 'dashboard-zuhause', view: 'klima' });
+  await waitReady(env);
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
+  assert.strictEqual(env.sent.filter(function (m) { return m.cmd === App.MSG.OPEN; })[0].idx, 1);
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARD, idx: 1 });
+  var focus = env.sent.filter(function (m) { return m.cmd === App.MSG.FOCUS; })[0];
+  var section = env.sent.filter(function (m) { return m.cmd === App.MSG.SECTION && m.sec === focus.sec; })[0];
+  assert.strictEqual(section.sub, 'Klima & Energie');
+  assert.strictEqual(section.flags, 1);
+});
+
+test('app: configured built-in dashboard', async function () {
+  var env = makeApp({ dashboard: 'lovelace', view: '' });
+  await waitReady(env);
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
+  assert.strictEqual(env.sent.filter(function (m) { return m.cmd === App.MSG.OPEN; })[0].idx, 0);
+});
+
+test('app: unknown start dashboard shows a toast and stays on the list', async function () {
+  var env = makeApp({ dashboard: 'gibts-nicht', view: '' });
+  await waitReady(env);
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
+  assert.strictEqual(env.sent.filter(function (m) { return m.cmd === App.MSG.OPEN; }).length, 0);
+  assert.ok(env.sent.some(function (m) { return m.cmd === App.MSG.TOAST && /Start-Dashboard/.test(m.text); }));
+});
+
+test('settings page lists dashboards and views and keeps the saved choice', async function () {
+  var cfg = require(path.join(src, 'config'));
+  var env = makeApp();
+  await waitReady(env);
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
+  var choices = env.app.startChoices();
+  assert.deepStrictEqual(choices.map(function (c) { return c.label; }),
+    ['Alle Geräte', 'Zuhause (oben)', 'Übersicht', 'Klima & Energie', 'Aquarium', 'Technik']);
+  var html = decodeURIComponent(cfg.page({ url: 'x', token: 'y', start: { dashboard: 'dashboard-zuhause', view: 'klima' } }, choices)
+    .replace(/^data:text\/html;charset=utf-8,/, ''));
+  assert.ok(/<option value="[^"]*klima[^"]*" selected>Klima &amp; Energie<\/option>/.test(html), html);
+  var empty = decodeURIComponent(cfg.page({ url: 'x', token: 'y', start: { dashboard: 'd', view: '' } }, []));
+  assert.ok(/selected>Gespeichert: d<\/option>/.test(empty));
 });
