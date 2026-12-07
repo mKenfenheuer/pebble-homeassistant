@@ -12,6 +12,9 @@ enum {
   CMD_CONFIRMED = 10,
   CMD_VIEW_CLOSED = 11,
   CMD_CODE = 12,  // value = entered digits with a leading 1
+  CMD_GET_ASSIST = 13,     // list for the Assist window: dictation and saved phrases
+  CMD_ASSIST_TEXT = 14,    // text = dictated question
+  CMD_ASSIST_PHRASE = 15,  // idx = saved phrase
 };
 
 // Commands from phone to watch
@@ -37,6 +40,18 @@ enum {
   LEVEL_DASHBOARDS = 0,
   LEVEL_ITEMS = 2,
   LEVEL_OPTIONS = 3,
+  LEVEL_ASSIST = 4,
+};
+
+// Special row ids
+enum {
+  ROW_ID_ASSIST = -2,   // dashboard list: opens the Assist window
+  ROW_ID_DICTATE = -1,  // Assist window: start dictation
+};
+
+// CMD_GET_DASHBOARDS value: do not open the start dashboard (quick launch into Assist)
+enum {
+  DASHBOARDS_NO_START = 1,
 };
 
 // Row flags

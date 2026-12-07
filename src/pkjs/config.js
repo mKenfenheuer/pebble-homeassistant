@@ -1,6 +1,6 @@
 // Settings page, served as a data: URL so the app needs no web server.
 // choices: [{ group, label, dashboard, view }] from App.startChoices(); empty before the first connection.
-function page(current, choices) {
+function page(current, choices, phrases) {
   choices = choices || [];
   var url = (current && current.url) || '';
   var hasToken = !!(current && current.token);
@@ -10,7 +10,7 @@ function page(current, choices) {
     'body{font-family:-apple-system,Roboto,sans-serif;margin:0;background:#f5f5f5;color:#212121}' +
     'header{background:#03a9f4;color:#fff;padding:16px;font-size:20px;font-weight:600}' +
     'main{padding:16px}label{display:block;font-weight:600;margin:16px 0 6px}' +
-    'input,select{width:100%;background:#fff;box-sizing:border-box;padding:12px;border:1px solid #bdbdbd;border-radius:8px;font-size:16px}' +
+    'input,select,textarea{width:100%;font-family:inherit;background:#fff;box-sizing:border-box;padding:12px;border:1px solid #bdbdbd;border-radius:8px;font-size:16px}' +
     'p{font-size:14px;color:#616161}button{margin-top:24px;width:100%;padding:14px;border:0;border-radius:8px;' +
     'background:#03a9f4;color:#fff;font-size:17px;font-weight:600}.err{color:#c62828;display:none}' +
     '</style></head><body><header>Home Assistant</header><main><form id="f">' +
@@ -23,6 +23,10 @@ function page(current, choices) {
     '<label for="start">Beim Start öffnen</label>' + startSelect(current && current.start, choices) +
     '<p>' + (choices.length ? 'Die App startet in diesem Dashboard. Bei einer Ansicht springt sie direkt dorthin. Zurück zeigt alle Dashboards.'
       : 'Dashboards erscheinen hier, sobald die App einmal mit Home Assistant verbunden war.') + '</p>' +
+    '<label for="phrases">Assist-Vorschläge</label>' +
+    '<textarea id="phrases" name="phrases" rows="4" placeholder="Wie ist das Wetter?">' +
+    escapeHtml((phrases || (current && current.phrases) || []).join('\n')) + '</textarea>' +
+    '<p>Eine Frage pro Zeile, höchstens zehn. Sie stehen im Assist-Menü unter „Sprechen“.</p>' +
     '<p class="err" id="err">Bitte Adresse und Token angeben.</p>' +
     '<button type="submit" id="save">Speichern</button></form></main><script>' +
     'var hasToken=' + (hasToken ? 'true' : 'false') + ';' +
@@ -30,7 +34,7 @@ function page(current, choices) {
     'document.getElementById("f").onsubmit=function(e){e.preventDefault();' +
     'var u=document.getElementById("url").value.trim(),t=document.getElementById("token").value.trim();' +
     'if(!u||(!t&&!hasToken)){document.getElementById("err").style.display="block";return;}' +
-    'var s=document.getElementById("start").value;var r=JSON.stringify({url:u,token:t,start:s?JSON.parse(s):null});var base=q("return_to")||"pebblejs://close#";' +
+    'var s=document.getElementById("start").value;var r=JSON.stringify({url:u,token:t,start:s?JSON.parse(s):null,phrases:document.getElementById("phrases").value});var base=q("return_to")||"pebblejs://close#";' +
     'location.href=base+encodeURIComponent(r);};' +
     '</script></body></html>';
   return 'data:text/html;charset=utf-8,' + encodeURIComponent(html);

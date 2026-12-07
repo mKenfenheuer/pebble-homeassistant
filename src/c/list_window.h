@@ -11,3 +11,4 @@ void list_window_update_row(int idx, const char *sub, int flags);
 void list_window_error(const char *text);
 void list_window_open(int level, int idx);
 void list_window_focus(int level, int sec);
+void list_window_open_assist(bool dictate);

@@ -3,10 +3,12 @@ var dashboard = require('./dashboard');
 var format = require('./format');
 var actions = require('./actions');
 var text = require('./text');
+var text_ = text;
 
 var CMD = {
   GET_DASHBOARDS: 1, GET_DASHBOARD: 2, PRIMARY: 4, GET_OPTIONS: 5, OPTION: 6,
-  SET_VALUE: 7, GET_DETAIL: 8, CONFIRMED: 10, VIEW_CLOSED: 11, CODE: 12
+  SET_VALUE: 7, GET_DETAIL: 8, CONFIRMED: 10, VIEW_CLOSED: 11, CODE: 12,
+  GET_ASSIST: 13, ASSIST_TEXT: 14, ASSIST_PHRASE: 15
 };
 var MSG = {
   LIST_BEGIN: 101, SECTION: 102, ROWS: 103, LIST_END: 104, TOAST: 105, ADJUST: 106, DETAIL: 107,
@@ -14,7 +16,11 @@ var MSG = {
   FOCUS: 113, CODE: 114
 };
 // Level 1 (a separate view list) is gone: a dashboard shows all its views in one list.
-var LEVEL = { DASHBOARDS: 0, ITEMS: 2, OPTIONS: 3 };
+var LEVEL = { DASHBOARDS: 0, ITEMS: 2, OPTIONS: 3, ASSIST: 4 };
+var ROW_ASSIST = -2;    // dashboard list row that opens Assist
+var ROW_DICTATE = -1;   // Assist list row that starts dictation
+var DEFAULT_PHRASES = ['Wie ist das Wetter?', 'Welche Lichter sind an?'];
+var CONVERSATION_MS = 5 * 60 * 1000; // follow-up questions keep the conversation this long
 var SECTION_VIEW = 1;   // section flag: first section of a view, sub carries the view title
 var MAX_ROWS = 150;     // rows of one dashboard on the watch
 var ROW_PRIMARY = 1;
@@ -43,6 +49,9 @@ function App(opts) {
   this.startPending = true; // open the configured start dashboard/view once per launch
   this.startView = null;    // view key to scroll to once the start dashboard's list has arrived
   this.pendingCode = null;
+  this.pipeline = undefined;     // preferred Assist pipeline { agent_id, language } or null
+  this.conversation = null;      // { id, at } of the last Assist answer
+  this.pendingAssist = null;     // question that arrived before the connection was ready
 }
 
 App.prototype.start = function () {
@@ -78,6 +87,11 @@ App.prototype.connect = function () {
         self.onStateChanged(ev.data);
       });
       self.send({ cmd: MSG.READY });
+      if (self.pendingAssist) {
+        var q = self.pendingAssist;
+        self.pendingAssist = null;
+        self.assist(q);
+      }
     });
   };
   ha.onError = function (message) {
@@ -105,11 +119,22 @@ App.prototype.onWatchMessage = function (payload) {
   if (!this.settings || !this.settings.url || !this.settings.token) {
     return this.error('Bitte Adresse und Token in den App-Einstellungen eintragen.');
   }
+  if (cmd === CMD.GET_ASSIST) return this.sendAssist();
+  if (cmd === CMD.ASSIST_PHRASE) return this.assist(this.phrases()[idx]);
+  if (cmd === CMD.ASSIST_TEXT) {
+    if (!this.connected) {
+      this.pendingAssist = payload.text;
+      return null;
+    }
+    return this.assist(payload.text);
+  }
   if (!this.connected && cmd !== CMD.VIEW_CLOSED) {
     return this.error('Keine Verbindung zu Home Assistant');
   }
   switch (cmd) {
-    case CMD.GET_DASHBOARDS: return this.sendDashboards();
+    case CMD.GET_DASHBOARDS:
+      if (value === 1) this.startPending = false; // quick launch into Assist
+      return this.sendDashboards();
     case CMD.GET_DASHBOARD: return this.sendDashboard(idx);
     case CMD.CODE: return this.runWithCode(idx, value);
     case CMD.PRIMARY: return this.runPrimary(idx);
@@ -210,11 +235,12 @@ App.prototype.sendDashboards = function () {
     if (!list.length) {
       return self.error('Keine Dashboards mit Karten gefunden');
     }
+    var rows = [{ idx: ROW_ASSIST, title: 'Assist', sub: 'Frage an Home Assistant' }];
     self.sendList(LEVEL.DASHBOARDS, -1, 'Home Assistant', [{
       title: '',
-      rows: list.map(function (d, i) {
+      rows: rows.concat(list.map(function (d, i) {
         return { idx: i, title: d.title, sub: d.auto ? 'Steuerbare Entitäten' : d.config.views.length + (d.config.views.length === 1 ? ' Ansicht' : ' Ansichten') };
-      })
+      }))
     }]);
     self.openStartDashboard();
   });
@@ -501,6 +527,60 @@ App.prototype.setValue = function (idx, value) {
     data[p.adjust.field] = p.adjust.scale ? Math.round(v * p.adjust.scale * 1000) / 1000 : v;
   }
   return this.execute({ label: 'Wert', service: p.adjust.service, data: data }, p.item);
+};
+
+// ------------------------------------------------------------ Assist
+
+App.prototype.phrases = function () {
+  var p = this.settings && this.settings.phrases;
+  return (p || DEFAULT_PHRASES).slice(0, 10);
+};
+
+App.prototype.sendAssist = function () {
+  var rows = [{ idx: ROW_DICTATE, title: 'Sprechen', sub: 'Frage per Diktat' }];
+  this.phrases().forEach(function (p, i) { rows.push({ idx: i, title: p, sub: '' }); });
+  this.sendList(LEVEL.ASSIST, -1, 'Assist', [{ title: '', rows: rows }]);
+  return null;
+};
+
+App.prototype.answer = function (question, text) {
+  var body = '\u201e' + question + '\u201c\n\n' + text;
+  this.send({ cmd: MSG.DETAIL, title: 'Assist', text: text_.truncate(body, 500, true) });
+};
+
+// Asks the conversation agent of the preferred Assist pipeline and shows its answer.
+App.prototype.assist = function (question) {
+  var self = this;
+  question = String(question || '').trim();
+  if (!question) return null;
+  if (!this.connected) return this.answer(question, 'Keine Verbindung zu Home Assistant.');
+  var ask = function () {
+    var opts = { text: question };
+    if (self.pipeline) {
+      opts.agent_id = self.pipeline.agent_id;
+      opts.language = self.pipeline.language;
+    }
+    if (self.conversation && Date.now() - self.conversation.at < CONVERSATION_MS) {
+      opts.conversation_id = self.conversation.id;
+    }
+    self.ha.converse(opts, function (err, res) {
+      if (err) return self.answer(question, 'Fehler: ' + (err.message || 'unbekannt'));
+      if (res && res.conversation_id) self.conversation = { id: res.conversation_id, at: Date.now() };
+      var r = (res && res.response) || {};
+      var speech = r.speech && r.speech.plain && r.speech.plain.speech;
+      if (!speech && r.response_type === 'error') speech = 'Das hat nicht geklappt.';
+      self.answer(question, speech || 'Keine Antwort.');
+    });
+  };
+  if (this.pipeline !== undefined) {
+    ask();
+    return null;
+  }
+  this.ha.getPreferredPipeline(function (p) {
+    self.pipeline = p;
+    ask();
+  });
+  return null;
 };
 
 function pad2(n) {

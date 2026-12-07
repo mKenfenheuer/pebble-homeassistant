@@ -3,6 +3,7 @@
 #include "comm.h"
 #include "theme.h"
 #include "dialogs.h"
+#include "assist.h"
 
 // A dashboard list holds all its views; the other lists stay small to save RAM on basalt.
 #define MAX_ROWS_ITEMS 150
@@ -46,6 +47,7 @@ static ListWin *s_stack[MAX_DEPTH];
 static int s_depth;
 static bool s_phone_ready;
 static bool s_animate = true;  // false while the phone opens the start dashboard
+static bool s_quick_assist;    // launched by quick launch: Assist instead of the start dashboard
 
 static ListWin *prv_find(int level) {
   for (int i = s_depth - 1; i >= 0; i--) {
@@ -215,8 +217,19 @@ static void prv_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
   }
   switch (lw->level) {
     case LEVEL_DASHBOARDS:
+      if (r->idx == ROW_ID_ASSIST) {
+        list_window_open_assist(false);
+        break;
+      }
       prv_push(LEVEL_ITEMS, r->idx, r->title, s_animate);
       comm_send(CMD_GET_DASHBOARD, r->idx, 0);
+      break;
+    case LEVEL_ASSIST:
+      if (r->idx == ROW_ID_DICTATE) {
+        assist_dictate();
+      } else {
+        assist_phrase(r->idx, r->title);
+      }
       break;
     case LEVEL_ITEMS:
       if (r->flags & ROW_PRIMARY) {
@@ -361,7 +374,13 @@ void list_window_phone_ready(void) {
     root->complete = false;
     prv_refresh_status(root);
   }
-  comm_send(CMD_GET_DASHBOARDS, 0, 0);
+  comm_send(CMD_GET_DASHBOARDS, 0, s_quick_assist ? DASHBOARDS_NO_START : 0);
+  // A request sent before the phone app was running may have been lost (quick launch).
+  ListWin *assist = prv_find(LEVEL_ASSIST);
+  if (assist && assist->row_count == 0) {
+    comm_send(CMD_GET_ASSIST, 0, 0);
+  }
+  s_quick_assist = false;
 }
 
 void list_window_begin(int level, int parent, const char *title, int count) {
@@ -486,4 +505,17 @@ void list_window_focus(int level, int sec) {
     return;
   }
   menu_layer_set_selected_index(lw->menu, MenuIndex(sec, 0), MenuRowAlignCenter, false);
+}
+
+// Assist window: "Sprechen" plus the phrases saved in the settings. With dictate set (quick launch),
+// dictation starts right away.
+void list_window_open_assist(bool dictate) {
+  if (dictate) {
+    s_quick_assist = true;
+  }
+  prv_push(LEVEL_ASSIST, -1, "Assist", !dictate);
+  comm_send(CMD_GET_ASSIST, 0, 0);
+  if (dictate) {
+    assist_dictate();
+  }
 }

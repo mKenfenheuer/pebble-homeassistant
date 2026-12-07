@@ -8,6 +8,7 @@ function load(name) {
 
 function FakeHA() {
   this.calls = [];
+  this.conversations = [];
   this.states = load('states.json');
   this.config = load('dashboard.json');
   this.eventHandler = null;
@@ -25,6 +26,11 @@ FakeHA.prototype.getDashboardConfig = function (urlPath, cb) {
   var e = new Error('No config found.'); e.code = 'config_not_found'; cb(e);
 };
 FakeHA.prototype.defaultPanel = 'dashboard-zuhause';
+FakeHA.prototype.getPreferredPipeline = function (cb) { cb({ agent_id: 'conversation.test', language: 'de' }); };
+FakeHA.prototype.converse = function (opts, cb) {
+  this.conversations.push(JSON.parse(JSON.stringify(opts)));
+  cb(null, { conversation_id: 'c1', response: { response_type: 'action_done', speech: { plain: { speech: 'Antwort auf: ' + opts.text } } } });
+};
 FakeHA.prototype.getDefaultPanel = function (cb) { cb(this.defaultPanel); };
 FakeHA.prototype.callService = function (service, data, cb) {
   this.calls.push({ service: service, data: data });

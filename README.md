@@ -7,13 +7,15 @@ Watchapp für Pebble Time (`basalt`), Pebble Time 2 (`emery`) und Pebble Round 2
 - `src/c/`: Watchapp in C. Generische Listenfenster (Dashboards → Ansichten → Einträge → Optionen), Bestätigungsdialog, Wert-Dialog (+/−), Detailansicht, Toast.
 - `src/pkjs/`: PebbleKit JS auf dem Telefon. Verbindet sich per WebSocket mit Home Assistant, liest `lovelace/config`, formatiert Zustände auf Deutsch und ruft Dienste auf.
 - `tools/mock_ha.py`: Mock-Home-Assistant für Emulator-Tests. Protokolliert Dienstaufrufe, statt Geräte zu schalten.
-- `tests/`: Node-Tests (`node --test tests/unit/*.test.js`) und Emulator-Durchlauf mit Screenshots (`tests/emulator/run.sh <plattform> config`, Dashboard-Liste, Start-Ansicht, Code und Uhrzeit: `tests/emulator/flat.sh <plattform>`). Der Mock akzeptiert den Code 1234.
+- `tests/`: Node-Tests (`node --test tests/unit/*.test.js`) und Emulator-Durchlauf mit Screenshots (`tests/emulator/run.sh <plattform> config`, Dashboard-Liste, Start-Ansicht, Code und Uhrzeit: `tests/emulator/flat.sh <plattform>`). Assist: `tests/emulator/assist.sh <plattform>`. Der Mock akzeptiert den Code 1234 und beantwortet Fragen zu Wetter und Licht.
 
 ## Bedienung
 
 - Die App startet im Standard-Dashboard von Home Assistant (Benutzer- vor Systemeinstellung). In den App-Einstellungen lässt sich unter „Beim Start öffnen“ ein anderes Dashboard oder eine bestimmte Ansicht wählen.
 - Ein Dashboard ist eine Liste: Alle Ansichten stehen untereinander, jede beginnt mit einem dunkelblauen Trenner, die Abschnitte darunter haben graue Überschriften. Zurück zeigt alle Dashboards.
 - Ohne gespeichertes Standard-Dashboard zeigt „Alle Geräte“ die steuerbaren Entitäten nach Typ.
+- **Assist:** Der erste Eintrag der Dashboard-Liste öffnet den Sprachassistenten. „Sprechen“ startet das Diktat, die Frage geht an den Gesprächsagenten der bevorzugten Assist-Pipeline, die Antwort erscheint als Text. Darunter stehen feste Fragen aus den Einstellungen („Assist-Vorschläge“, eine pro Zeile). Folgefragen innerhalb von fünf Minuten bleiben im selben Gespräch.
+- **Shortcut:** In den Einstellungen der Uhr unter Quick Launch die App auf langes Drücken von Oben oder Unten legen. Dann startet die App direkt mit dem Diktat.
 - **Klick** führt die Tap-Aktion des Dashboards aus (Umschalten, Skript, Button). Verlangt das Dashboard eine Bestätigung, fragt die Uhr nach.
 - **Langer Klick** öffnet die Optionen: Ein/Aus, Helligkeit, Zieltemperatur und Profile, Alarmmodi, Rollläden (Öffnen, Schließen, Stopp, Position, Lamellen), Ventile, Schlösser, Medien (Play/Pause, Titel, Lautstärke), Ventilatoren, Luftbefeuchter, Saug- und Mähroboter, Timer, Zähler, Uhrzeiten (z. B. Wecker), Auswahllisten und Details.
 - **Code:** Alarmanlagen und Schlösser mit Code fragen ihn auf der Uhr ab. Oben/Unten ändert die Ziffer, Select übernimmt sie, langes Select sendet, Zurück löscht die letzte Ziffer.

@@ -83,6 +83,19 @@ class MockHA:
             changed.append((eid, st, new))
         return changed
 
+    def answer(self, question):
+        """Canned Assist answers for a few questions, from the fixture states."""
+        q = question.lower()
+        if "wetter" in q:
+            w = self.states["weather.home"]["attributes"]
+            return "Draußen ist es bewölkt bei %s °C und %s %% Luftfeuchte." % (
+                str(w["temperature"]).replace(".", ","), w["humidity"])
+        if "licht" in q:
+            on = [s["attributes"].get("friendly_name", e) for e, s in self.states.items()
+                  if e.startswith("light.") and s["state"] == "on"]
+            return "An sind: " + ", ".join(on) + "." if on else "Alle Lichter sind aus."
+        return "Das habe ich nicht verstanden: " + question
+
     def wrong_code(self, domain, service, entry):
         """Like Home Assistant: a panel with code_format rejects a disarm without the right code."""
         if domain not in ("alarm_control_panel", "lock"):
@@ -125,6 +138,19 @@ class MockHA:
                     await result({"value": None})
                 elif t == "frontend/get_system_data":
                     await result({"value": {"default_panel": "dashboard-zuhause"}})
+                elif t == "assist_pipeline/pipeline/list":
+                    await result({"pipelines": [{"id": "p1", "name": "Mock", "language": "de",
+                                                 "conversation_engine": "conversation.home_assistant"}],
+                                  "preferred_pipeline": "p1"})
+                elif t == "conversation/process":
+                    question = msg.get("text", "")
+                    with self.log_path.open("a", encoding="utf-8") as f:
+                        f.write(json.dumps({"time": time.time(), "domain": "conversation", "service": "process",
+                                            "service_data": {k: msg.get(k) for k in ("text", "language", "agent_id", "conversation_id")},
+                                            "target": {}}, ensure_ascii=False) + "\n")
+                    await result({"conversation_id": "mock-conversation", "continue_conversation": False,
+                                  "response": {"response_type": "query_answer", "language": "de",
+                                               "speech": {"plain": {"speech": self.answer(question), "extra_data": None}}}})
                 elif t == "lovelace/dashboards/list":
                     await result([
                         {"id": "dashboard_zuhause", "url_path": "dashboard-zuhause", "title": "Zuhause", "mode": "storage"},

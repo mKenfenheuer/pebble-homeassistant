@@ -143,8 +143,8 @@ test('app: dashboards skip strategy dashboards, the built-in one lists entities'
   env.sent.length = 0;
   env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS });
   var rows = rowsOf(env.sent);
-  assert.deepStrictEqual(rows.map(function (r) { return r.title; }), ['Alle Geräte', 'Zuhause']);
-  assert.strictEqual(rows[1].sub, '4 Ansichten');
+  assert.deepStrictEqual(rows.map(function (r) { return r.title; }), ['Assist', 'Alle Geräte', 'Zuhause']);
+  assert.strictEqual(rows[2].sub, '4 Ansichten');
   env.sent.length = 0;
   env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARD, idx: 0 });
   var secs = env.sent.filter(function (m) { return m.cmd === App.MSG.SECTION; }).map(function (m) { return m.title; });
@@ -350,4 +350,43 @@ test('settings page lists dashboards and views and keeps the saved choice', asyn
   assert.ok(/<option value="[^"]*klima[^"]*" selected>Klima &amp; Energie<\/option>/.test(html), html);
   var empty = decodeURIComponent(cfg.page({ url: 'x', token: 'y', start: { dashboard: 'd', view: '' } }, []));
   assert.ok(/selected>Gespeichert: d<\/option>/.test(empty));
+});
+
+test('app: Assist list, phrases and the answer of the preferred pipeline', async function () {
+  var env = makeApp();
+  await waitReady(env);
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.GET_ASSIST });
+  var rows = rowsOf(env.sent);
+  assert.deepStrictEqual(rows.map(function (r) { return [r.idx, r.title]; }),
+    [[-1, 'Sprechen'], [0, 'Wie ist das Wetter?'], [1, 'Welche Lichter sind an?']]);
+
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.ASSIST_TEXT, text: 'Mach das Licht an' });
+  assert.deepStrictEqual(env.ha.conversations[0], { text: 'Mach das Licht an', agent_id: 'conversation.test', language: 'de' });
+  var d = env.sent.filter(function (m) { return m.cmd === App.MSG.DETAIL; })[0];
+  assert.strictEqual(d.title, 'Assist');
+  assert.strictEqual(d.text, '\u201eMach das Licht an\u201c\n\nAntwort auf: Mach das Licht an');
+
+  // A follow-up keeps the conversation; a phrase is sent by its index.
+  env.app.onWatchMessage({ cmd: App.CMD.ASSIST_PHRASE, idx: 0 });
+  assert.deepStrictEqual(env.ha.conversations[1], { text: 'Wie ist das Wetter?', agent_id: 'conversation.test', language: 'de', conversation_id: 'c1' });
+});
+
+test('app: Assist from quick launch skips the start dashboard and waits for the connection', async function () {
+  var env = makeApp();
+  env.app.onWatchMessage({ cmd: App.CMD.ASSIST_TEXT, text: 'Hallo' });
+  assert.strictEqual(env.ha.conversations.length, 0);
+  await waitReady(env);
+  await new Promise(function (r) { setImmediate(r); });
+  assert.strictEqual(env.ha.conversations[0].text, 'Hallo');
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS, value: 1 });
+  assert.strictEqual(env.sent.filter(function (m) { return m.cmd === App.MSG.OPEN; }).length, 0);
+});
+
+test('settings: phrases are saved one per line', function () {
+  var cfg = require(path.join(src, 'config'));
+  var html = decodeURIComponent(cfg.page({ url: 'x', token: 'y' }, [], ['A?', 'B & C']));
+  assert.ok(/<textarea id="phrases"[^>]*>A\?\nB &amp; C<\/textarea>/.test(html), html);
 });

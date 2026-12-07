@@ -45,12 +45,13 @@ Pebble.addEventListener('appmessage', function (e) {
   app.onWatchMessage({
     cmd: p.cmd !== undefined ? p.cmd : p[keys.cmd],
     idx: p.idx !== undefined ? p.idx : p[keys.idx],
-    value: p.value !== undefined ? p.value : p[keys.value]
+    value: p.value !== undefined ? p.value : p[keys.value],
+    text: p.text !== undefined ? p.text : p[keys.text]
   });
 });
 
 Pebble.addEventListener('showConfiguration', function () {
-  Pebble.openURL(config.page(loadSettings(), app.startChoices()));
+  Pebble.openURL(config.page(loadSettings(), app.startChoices(), app.phrases()));
 });
 
 Pebble.addEventListener('webviewclosed', function (e) {
@@ -68,6 +69,12 @@ Pebble.addEventListener('webviewclosed', function (e) {
     settings.start = { dashboard: String(data.start.dashboard || ''), view: String(data.start.view || '') };
   } else if (data.start === undefined && old.start) {
     settings.start = old.start;
+  }
+  if (typeof data.phrases === 'string') {
+    settings.phrases = data.phrases.split(/\r?\n/).map(function (l) { return l.trim(); })
+      .filter(function (l) { return l; }).slice(0, 10);
+  } else if (old.phrases) {
+    settings.phrases = old.phrases;
   }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
   app.updateSettings(settings);

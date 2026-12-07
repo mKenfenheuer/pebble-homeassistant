@@ -153,6 +153,24 @@ HomeAssistant.prototype.getDefaultPanel = function (callback) {
   });
 };
 
+// Preferred Assist pipeline: callback({ agent_id, language }) or null.
+HomeAssistant.prototype.getPreferredPipeline = function (callback) {
+  this.send({ type: 'assist_pipeline/pipeline/list' }, function (err, res) {
+    if (err || !res || !res.pipelines) return callback(null);
+    var p = res.pipelines.filter(function (x) { return x.id === res.preferred_pipeline; })[0] || res.pipelines[0];
+    callback(p ? { agent_id: p.conversation_engine, language: p.language } : null);
+  });
+};
+
+// Sends text to a conversation agent; callback(err, { response, conversation_id }).
+HomeAssistant.prototype.converse = function (opts, callback) {
+  var payload = { type: 'conversation/process', text: opts.text };
+  if (opts.language) payload.language = opts.language;
+  if (opts.agent_id) payload.agent_id = opts.agent_id;
+  if (opts.conversation_id) payload.conversation_id = opts.conversation_id;
+  this.send(payload, callback);
+};
+
 HomeAssistant.prototype.callService = function (service, data, callback) {
   var parts = service.split('.');
   var payload = { type: 'call_service', domain: parts[0], service: parts.slice(1).join('.') };

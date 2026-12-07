@@ -5,7 +5,9 @@
 
 #define QUEUE_LEN 4
 
-typedef struct { int cmd; int idx; int value; } Pending;
+#define TEXT_LEN 200
+
+typedef struct { int cmd; int idx; int value; char text[TEXT_LEN]; } Pending;
 static Pending s_queue[QUEUE_LEN];
 static int s_queue_count;
 static bool s_sending;
@@ -27,6 +29,9 @@ static void prv_flush(void) {
   dict_write_int32(iter, MESSAGE_KEY_cmd, p.cmd);
   dict_write_int32(iter, MESSAGE_KEY_idx, p.idx);
   dict_write_int32(iter, MESSAGE_KEY_value, p.value);
+  if (p.text[0]) {
+    dict_write_cstring(iter, MESSAGE_KEY_text, p.text);
+  }
   if (app_message_outbox_send() == APP_MSG_OK) {
     s_sending = true;
   } else {
@@ -39,7 +44,25 @@ void comm_send(int cmd, int idx, int value) {
     APP_LOG(APP_LOG_LEVEL_WARNING, "send queue full, dropping cmd %d", cmd);
     return;
   }
-  s_queue[s_queue_count++] = (Pending){ cmd, idx, value };
+  Pending *p = &s_queue[s_queue_count++];
+  p->cmd = cmd;
+  p->idx = idx;
+  p->value = value;
+  p->text[0] = '\0';
+  prv_flush();
+}
+
+void comm_send_text(int cmd, const char *text) {
+  if (s_queue_count >= QUEUE_LEN) {
+    APP_LOG(APP_LOG_LEVEL_WARNING, "send queue full, dropping cmd %d", cmd);
+    return;
+  }
+  Pending *p = &s_queue[s_queue_count++];
+  p->cmd = cmd;
+  p->idx = 0;
+  p->value = 0;
+  strncpy(p->text, text, TEXT_LEN - 1);
+  p->text[TEXT_LEN - 1] = '\0';
   prv_flush();
 }
 
@@ -148,5 +171,5 @@ void comm_init(void) {
   app_message_register_inbox_received(prv_inbox_received);
   app_message_register_outbox_sent(prv_outbox_sent);
   app_message_register_outbox_failed(prv_outbox_failed);
-  app_message_open(2048, 128);
+  app_message_open(2048, 512);
 }
