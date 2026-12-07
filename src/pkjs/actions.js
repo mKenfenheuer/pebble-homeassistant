@@ -73,16 +73,35 @@ function primary(item, states) {
   if (domain === 'input_button') return { label: 'Drücken', service: 'input_button.press', data: target(entityId) };
   if (domain === 'lock') {
     var locked = state && state.state === 'locked';
-    return { label: locked ? 'Entriegeln' : 'Verriegeln', service: locked ? 'lock.unlock' : 'lock.lock', data: target(entityId), confirm: name + (locked ? ' entriegeln?' : ' verriegeln?') };
+    var lockAction = { label: locked ? 'Entriegeln' : 'Verriegeln', service: locked ? 'lock.unlock' : 'lock.lock', data: target(entityId), confirm: name + (locked ? ' entriegeln?' : ' verriegeln?') };
+    if (needsCode('lock', lockAction.service, state && state.attributes)) {
+      lockAction.code = lockAction.label;
+      lockAction.confirm = null;
+    }
+    return lockAction;
   }
   return null;
 }
 
-function adjustFor(label, service, field, entityId, value, min, max, step, unit) {
-  return {
-    label: label,
-    adjust: { service: service, field: field, entity: entityId, value: value, min: min, max: max, step: step, unit: unit }
-  };
+// kind 'time': value in minutes since midnight, sent as "HH:MM:00". scale converts the shown value
+// for the service, e.g. 0.01 for a volume in percent.
+function adjustFor(label, service, field, entityId, value, min, max, step, unit, extra) {
+  var adjust = { service: service, field: field, entity: entityId, value: value, min: min, max: max, step: step, unit: unit };
+  for (var k in extra || {}) adjust[k] = extra[k];
+  return { label: label, adjust: adjust };
+}
+
+function minutesOf(hhmm) {
+  var m = /^(\d{1,2}):(\d{2})/.exec(hhmm || '');
+  return m ? Number(m[1]) * 60 + Number(m[2]) : 7 * 60;
+}
+
+// Alarm panels and locks with a code_format ask for the code on the watch.
+function needsCode(domain, service, attrs) {
+  if (!attrs || !attrs.code_format) return false;
+  if (domain === 'lock') return true;
+  if (domain !== 'alarm_control_panel') return false;
+  return /disarm$/.test(service) || attrs.code_arm_required !== false;
 }
 
 // Options for a long click: domain specific actions plus details.
@@ -102,7 +121,16 @@ function options(item, states) {
   var t = target(entityId);
 
   function svc(label, service, extra, confirm) {
-    list.push({ label: label, service: service, data: merge(t, extra), confirm: confirm || null });
+    var o = { label: label, service: service, data: merge(t, extra), confirm: confirm || null };
+    if (needsCode(domain, service, a)) {
+      o.code = label;
+      o.confirm = null; // entering the code confirms the action
+    }
+    list.push(o);
+  }
+  function position(label, service, field, attr) {
+    if (typeof a[attr] !== 'number') return;
+    list.push(adjustFor(label, service, field, entityId, a[attr], 0, 100, 10, '%'));
   }
 
   switch (domain) {
@@ -114,9 +142,26 @@ function options(item, states) {
         list.push(adjustFor('Helligkeit …', 'light.turn_on', 'brightness_pct', entityId, pct, 1, 100, 10, '%'));
       }
       break;
-    case 'switch': case 'input_boolean': case 'fan': case 'siren': case 'humidifier':
+    case 'switch': case 'input_boolean': case 'siren': case 'remote':
       svc('Einschalten', domain + '.turn_on');
       svc('Ausschalten', domain + '.turn_off');
+      break;
+    case 'fan':
+      svc('Einschalten', 'fan.turn_on');
+      svc('Ausschalten', 'fan.turn_off');
+      if (typeof a.percentage === 'number') {
+        list.push(adjustFor('Geschwindigkeit …', 'fan.set_percentage', 'percentage', entityId, a.percentage, 0, 100,
+          a.percentage_step || 10, '%'));
+      }
+      (a.preset_modes || []).slice(0, 8).forEach(function (m) { svc('Modus: ' + m, 'fan.set_preset_mode', { preset_mode: m }); });
+      break;
+    case 'humidifier':
+      svc('Einschalten', 'humidifier.turn_on');
+      svc('Ausschalten', 'humidifier.turn_off');
+      if (typeof a.humidity === 'number') {
+        list.push(adjustFor('Zielfeuchte …', 'humidifier.set_humidity', 'humidity', entityId, a.humidity,
+          a.min_humidity !== undefined ? a.min_humidity : 0, a.max_humidity !== undefined ? a.max_humidity : 100, 5, '%'));
+      }
       break;
     case 'automation':
       svc('Aktivieren', 'automation.turn_on');
@@ -131,6 +176,9 @@ function options(item, states) {
       }
       (a.hvac_modes || []).forEach(function (m) {
         svc('Modus: ' + (format.CLIMATE_MODE[m] || m), 'climate.set_hvac_mode', { hvac_mode: m });
+      });
+      (a.preset_modes || []).slice(0, 8).forEach(function (m) {
+        svc('Profil: ' + m, 'climate.set_preset_mode', { preset_mode: m });
       });
       break;
     }
@@ -176,10 +224,34 @@ function options(item, states) {
       svc('Öffnen', 'cover.open_cover');
       svc('Schließen', 'cover.close_cover');
       svc('Stopp', 'cover.stop_cover');
+      position('Position …', 'cover.set_cover_position', 'position', 'current_position');
+      position('Lamellen …', 'cover.set_cover_tilt_position', 'tilt_position', 'current_tilt_position');
       break;
     case 'valve':
       svc('Öffnen', 'valve.open_valve', null, name + ' öffnen?');
       svc('Schließen', 'valve.close_valve');
+      position('Position …', 'valve.set_valve_position', 'position', 'current_position');
+      break;
+    case 'timer':
+      svc('Starten', 'timer.start');
+      svc('Pause', 'timer.pause');
+      svc('Abbrechen', 'timer.cancel');
+      svc('Beenden', 'timer.finish');
+      break;
+    case 'counter':
+      svc('Erhöhen', 'counter.increment');
+      svc('Verringern', 'counter.decrement');
+      svc('Zurücksetzen', 'counter.reset', null, name + ' zurücksetzen?');
+      break;
+    case 'time':
+      list.push(adjustFor('Uhrzeit …', 'time.set_value', 'time', entityId, minutesOf(state.state), 0, 1435, 5, '',
+        { kind: 'time' }));
+      break;
+    case 'input_datetime':
+      if (a.has_time && !a.has_date) {
+        list.push(adjustFor('Uhrzeit …', 'input_datetime.set_datetime', 'time', entityId, minutesOf(state.state), 0, 1435, 5, '',
+          { kind: 'time' }));
+      }
       break;
     case 'lock':
       svc('Verriegeln', 'lock.lock');
@@ -187,9 +259,16 @@ function options(item, states) {
       break;
     case 'media_player':
       svc('Play/Pause', 'media_player.media_play_pause');
-      svc('Lauter', 'media_player.volume_up');
-      svc('Leiser', 'media_player.volume_down');
-      svc('Ausschalten', 'media_player.turn_off');
+      svc('Nächster Titel', 'media_player.media_next_track');
+      svc('Vorheriger Titel', 'media_player.media_previous_track');
+      if (typeof a.volume_level === 'number') {
+        list.push(adjustFor('Lautstärke …', 'media_player.volume_set', 'volume_level', entityId,
+          Math.round(a.volume_level * 100), 0, 100, 5, '%', { scale: 0.01 }));
+      } else {
+        svc('Lauter', 'media_player.volume_up');
+        svc('Leiser', 'media_player.volume_down');
+      }
+      svc(state.state === 'off' ? 'Einschalten' : 'Ausschalten', state.state === 'off' ? 'media_player.turn_on' : 'media_player.turn_off');
       break;
   }
   // Drop duplicates of the primary action (same service and data).
@@ -207,4 +286,4 @@ function options(item, states) {
   });
 }
 
-module.exports = { primary: primary, options: options, itemName: itemName };
+module.exports = { primary: primary, options: options, itemName: itemName, needsCode: needsCode };

@@ -139,6 +139,20 @@ HomeAssistant.prototype.getDashboardConfig = function (urlPath, callback) {
   this.send(payload, callback);
 };
 
+// Default dashboard as set in Home Assistant: the user's choice wins over the system-wide one.
+// callback(urlPath or null for the built-in dashboard).
+HomeAssistant.prototype.getDefaultPanel = function (callback) {
+  var self = this;
+  this.send({ type: 'frontend/get_user_data', key: 'core' }, function (err, res) {
+    var user = !err && res && res.value && res.value.default_panel;
+    if (user) return callback(user === 'lovelace' ? null : user);
+    self.send({ type: 'frontend/get_system_data', key: 'core' }, function (e2, sys) {
+      var panel = !e2 && sys && sys.value && sys.value.default_panel;
+      callback(panel && panel !== 'lovelace' ? panel : null);
+    });
+  });
+};
+
 HomeAssistant.prototype.callService = function (service, data, callback) {
   var parts = service.split('.');
   var payload = { type: 'call_service', domain: parts[0], service: parts.slice(1).join('.') };

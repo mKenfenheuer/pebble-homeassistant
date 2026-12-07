@@ -532,5 +532,59 @@
    "device_class": "door",
    "friendly_name": "Türe Hinterhof"
   }
+ },
+ {
+  "entity_id": "cover.rollladen_wohnzimmer",
+  "state": "open",
+  "attributes": {
+   "current_position": 40,
+   "device_class": "shutter",
+   "supported_features": 15,
+   "friendly_name": "Rollladen Wohnzimmer"
+  },
+  "last_changed": "2026-12-07T16:24:00+00:00",
+  "last_updated": "2026-12-07T16:24:00+00:00"
+ },
+ {
+  "entity_id": "media_player.wohnzimmer",
+  "state": "playing",
+  "attributes": {
+   "volume_level": 0.3,
+   "media_title": "Radio",
+   "supported_features": 152463,
+   "friendly_name": "Wohnzimmer Lautsprecher"
+  },
+  "last_changed": "2026-12-07T16:24:00+00:00",
+  "last_updated": "2026-12-07T16:24:00+00:00"
+ },
+ {
+  "entity_id": "time.wecker",
+  "state": "06:30:00",
+  "attributes": {
+   "friendly_name": "Wecker"
+  },
+  "last_changed": "2026-12-07T16:24:00+00:00",
+  "last_updated": "2026-12-07T16:24:00+00:00"
+ },
+ {
+  "entity_id": "timer.waschmaschine",
+  "state": "idle",
+  "attributes": {
+   "duration": "1:30:00",
+   "friendly_name": "Timer Waschmaschine"
+  },
+  "last_changed": "2026-12-07T16:24:00+00:00",
+  "last_updated": "2026-12-07T16:24:00+00:00"
+ },
+ {
+  "entity_id": "lock.haustur",
+  "state": "locked",
+  "attributes": {
+   "code_format": "number",
+   "supported_features": 0,
+   "friendly_name": "Haustür"
+  },
+  "last_changed": "2026-12-07T16:24:00+00:00",
+  "last_updated": "2026-12-07T16:24:00+00:00"
  }
 ]

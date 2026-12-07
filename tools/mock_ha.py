@@ -16,6 +16,7 @@ import websockets
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
 TOKEN = "test-token"
+ALARM_CODE = "1234"  # code of the mock alarm panel and locks with a code_format
 
 
 def load(name):
@@ -57,11 +58,45 @@ class MockHA:
                 new["state"] = "armed_" + service[len("alarm_arm_"):]
             elif service == "alarm_disarm":
                 new["state"] = "disarmed"
+            elif service == "open_cover":
+                new["state"] = "open"
+                new["attributes"]["current_position"] = 100
+            elif service == "close_cover":
+                new["state"] = "closed"
+                new["attributes"]["current_position"] = 0
+            elif service == "set_cover_position":
+                new["attributes"]["current_position"] = data.get("position")
+                new["state"] = "closed" if data.get("position") == 0 else "open"
+            elif service == "unlock":
+                new["state"] = "unlocked"
+            elif service == "lock":
+                new["state"] = "locked"
+            elif service == "volume_set":
+                new["attributes"]["volume_level"] = data.get("volume_level")
+            elif service == "media_play_pause":
+                new["state"] = "paused" if st["state"] == "playing" else "playing"
+            elif service == "set_value" and domain == "time":
+                new["state"] = data.get("time")
             else:
                 continue
             self.states[eid] = new
             changed.append((eid, st, new))
         return changed
+
+    def wrong_code(self, domain, service, entry):
+        """Like Home Assistant: a panel with code_format rejects a disarm without the right code."""
+        if domain not in ("alarm_control_panel", "lock"):
+            return False
+        ids = entry["target"].get("entity_id") or []
+        ids = [ids] if isinstance(ids, str) else ids
+        for eid in ids:
+            attrs = self.states.get(eid, {}).get("attributes", {})
+            if not attrs.get("code_format"):
+                continue
+            needs = domain == "lock" or service.endswith("disarm") or attrs.get("code_arm_required", True)
+            if needs and entry["service_data"].get("code") != ALARM_CODE:
+                return True
+        return False
 
     async def handler(self, ws):
         self.clients.add(ws)
@@ -86,6 +121,10 @@ class MockHA:
 
                 if t == "get_states":
                     await result(list(self.states.values()))
+                elif t == "frontend/get_user_data":
+                    await result({"value": None})
+                elif t == "frontend/get_system_data":
+                    await result({"value": {"default_panel": "dashboard-zuhause"}})
                 elif t == "lovelace/dashboards/list":
                     await result([
                         {"id": "dashboard_zuhause", "url_path": "dashboard-zuhause", "title": "Zuhause", "mode": "storage"},
@@ -118,6 +157,9 @@ class MockHA:
                              "service_data": msg.get("service_data", {}), "target": msg.get("target", {})}
                     with self.log_path.open("a", encoding="utf-8") as f:
                         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                    if self.wrong_code(msg["domain"], msg["service"], entry):
+                        await result(ok=False, err={"code": "home_assistant_error", "message": "Falscher Code"})
+                        continue
                     await result({"context": {"id": "mock"}})
                     for eid, old, new in self.apply(msg["domain"], msg["service"], entry["service_data"], entry["target"]):
                         for sid, etype in subs.items():

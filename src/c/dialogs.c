@@ -241,9 +241,15 @@ static int s_adjust_value;
 static int s_adjust_min;
 static int s_adjust_max;
 static int s_adjust_step;
+static int s_adjust_flags;
 
 // Values travel as tenths, e.g. 215 = 21.5 °C
 static void prv_format_value(char *buf, size_t len, int v) {
+  if (s_adjust_flags & ADJUST_TIME) {
+    int minutes = v / 10;
+    snprintf(buf, len, "%02d:%02d", minutes / 60, minutes % 60);
+    return;
+  }
   int whole = v / 10;
   int frac = v % 10;
   if (frac < 0) {
@@ -267,7 +273,7 @@ static void prv_adjust_update(Layer *layer, GContext *g) {
                      GRect(4, b.size.h / 2 - 58, b.size.w - 8, 22), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, NULL);
   graphics_context_set_text_color(g, THEME_ACCENT);
-  graphics_draw_text(g, value, fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD),
+  graphics_draw_text(g, value, fonts_get_system_font((s_adjust_flags & ADJUST_TIME) ? FONT_KEY_BITHAM_34_MEDIUM_NUMBERS : FONT_KEY_BITHAM_42_BOLD),
                      GRect(0, b.size.h / 2 - 34, b.size.w, 50), GTextOverflowModeFill,
                      GTextAlignmentCenter, NULL);
   graphics_context_set_text_color(g, GColorBlack);
@@ -329,10 +335,11 @@ static void prv_adjust_unload(Window *window) {
   s_adjust_window = NULL;
 }
 
-void dialogs_adjust(int idx, const char *title, const char *unit, int value, int vmin, int vmax, int vstep) {
+void dialogs_adjust(int idx, const char *title, const char *unit, int value, int vmin, int vmax, int vstep, int flags) {
   if (s_adjust_window) {
     return;
   }
+  s_adjust_flags = flags;
   s_adjust_idx = idx;
   s_adjust_value = value;
   s_adjust_min = vmin;
@@ -346,4 +353,133 @@ void dialogs_adjust(int idx, const char *title, const char *unit, int value, int
     .unload = prv_adjust_unload,
   });
   window_stack_push(s_adjust_window, true);
+}
+
+// ---------------------------------------------------------------- Code
+
+// PIN entry: Up/Down change the digit, Select adds it, a long Select sends the code,
+// Back deletes the last digit and leaves when nothing is entered.
+#define CODE_MAX 8
+
+static Window *s_code_window;
+static ActionBarLayer *s_code_bar;
+static Layer *s_code_layer;
+static char s_code_title[32];
+static char s_code_digits[CODE_MAX + 1];
+static int s_code_len;
+static int s_code_digit;
+static int s_code_idx;
+
+static void prv_code_update(Layer *layer, GContext *g) {
+  GRect b = layer_get_bounds(layer);
+  graphics_context_set_text_color(g, GColorBlack);
+  graphics_draw_text(g, s_code_title, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                     GRect(4, b.size.h / 2 - 70, b.size.w - 8, 40), GTextOverflowModeWordWrap,
+                     GTextAlignmentCenter, NULL);
+  char stars[CODE_MAX * 2 + 1] = "";
+  for (int i = 0; i < s_code_len; i++) {
+    strcat(stars, "* ");
+  }
+  graphics_draw_text(g, s_code_len ? stars : "Code eingeben", fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
+                     GRect(0, b.size.h / 2 - 34, b.size.w, 30), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
+  char digit[2] = { (char)('0' + s_code_digit), '\0' };
+  graphics_context_set_text_color(g, THEME_ACCENT);
+  graphics_draw_text(g, digit, fonts_get_system_font(FONT_KEY_BITHAM_42_BOLD),
+                     GRect(0, b.size.h / 2 - 6, b.size.w, 50), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  graphics_context_set_text_color(g, THEME_SUB_FG);
+  graphics_draw_text(g, "Lang drücken: senden", fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                     GRect(0, b.size.h / 2 + 46, b.size.w, 20), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
+}
+
+static void prv_code_change(int dir) {
+  s_code_digit = (s_code_digit + dir + 10) % 10;
+  layer_mark_dirty(s_code_layer);
+}
+
+static void prv_code_up(ClickRecognizerRef ref, void *ctx) { prv_code_change(1); }
+static void prv_code_down(ClickRecognizerRef ref, void *ctx) { prv_code_change(-1); }
+
+static void prv_code_add(ClickRecognizerRef ref, void *ctx) {
+  if (s_code_len < CODE_MAX) {
+    s_code_digits[s_code_len++] = (char)('0' + s_code_digit);
+    s_code_digits[s_code_len] = '\0';
+    s_code_digit = 0;
+    layer_mark_dirty(s_code_layer);
+  }
+}
+
+static void prv_code_send(ClickRecognizerRef ref, void *ctx) {
+  if (s_code_len == 0) {
+    prv_code_add(ref, ctx);
+  }
+  // Leading 1 keeps leading zeros: "0042" travels as 10042.
+  int32_t value = 1;
+  for (int i = 0; i < s_code_len; i++) {
+    value = value * 10 + (s_code_digits[i] - '0');
+  }
+  int idx = s_code_idx;
+  window_stack_remove(s_code_window, true);
+  comm_send(CMD_CODE, idx, value);
+}
+
+static void prv_code_back(ClickRecognizerRef ref, void *ctx) {
+  if (s_code_len == 0) {
+    window_stack_remove(s_code_window, true);
+    return;
+  }
+  s_code_digits[--s_code_len] = '\0';
+  layer_mark_dirty(s_code_layer);
+}
+
+static void prv_code_click_config(void *ctx) {
+  window_single_repeating_click_subscribe(BUTTON_ID_UP, 150, prv_code_up);
+  window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 150, prv_code_down);
+  window_single_click_subscribe(BUTTON_ID_SELECT, prv_code_add);
+  window_long_click_subscribe(BUTTON_ID_SELECT, 500, prv_code_send, NULL);
+  window_single_click_subscribe(BUTTON_ID_BACK, prv_code_back);
+}
+
+static void prv_code_load(Window *window) {
+  Layer *root = window_get_root_layer(window);
+  GRect b = layer_get_bounds(root);
+  prv_load_icons();
+  s_code_bar = action_bar_layer_create();
+  action_bar_layer_set_icon(s_code_bar, BUTTON_ID_UP, s_icon_plus);
+  action_bar_layer_set_icon(s_code_bar, BUTTON_ID_SELECT, s_icon_check);
+  action_bar_layer_set_icon(s_code_bar, BUTTON_ID_DOWN, s_icon_minus);
+  action_bar_layer_set_background_color(s_code_bar, THEME_ACCENT);
+  action_bar_layer_set_click_config_provider(s_code_bar, prv_code_click_config);
+  int right = ACTION_BAR_WIDTH;
+  s_code_layer = layer_create(GRect(PBL_IF_ROUND_ELSE(16, 0), 0, b.size.w - right - PBL_IF_ROUND_ELSE(16, 0), b.size.h));
+  layer_set_update_proc(s_code_layer, prv_code_update);
+  layer_add_child(root, s_code_layer);
+  action_bar_layer_add_to_window(s_code_bar, window);
+}
+
+static void prv_code_unload(Window *window) {
+  dialogs_toast_cancel();
+  layer_destroy(s_code_layer);
+  action_bar_layer_destroy(s_code_bar);
+  window_destroy(window);
+  s_code_window = NULL;
+}
+
+void dialogs_code(int idx, const char *title) {
+  if (s_code_window) {
+    return;
+  }
+  s_code_idx = idx;
+  s_code_len = 0;
+  s_code_digit = 0;
+  s_code_digits[0] = '\0';
+  strncpy(s_code_title, title, sizeof(s_code_title) - 1);
+  s_code_title[sizeof(s_code_title) - 1] = '\0';
+  s_code_window = window_create();
+  window_set_window_handlers(s_code_window, (WindowHandlers){
+    .load = prv_code_load,
+    .unload = prv_code_unload,
+  });
+  window_stack_push(s_code_window, true);
 }

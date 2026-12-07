@@ -214,6 +214,9 @@ function describe(entityId, state) {
         sub = s.substring(0, 5);
       }
       break;
+    case 'time':
+      sub = /^\d{2}:\d{2}/.test(s) ? s.substring(0, 5) + ' Uhr' : (GENERIC[s] || s);
+      break;
     case 'sun':
       sub = GENERIC[s] || s;
       break;

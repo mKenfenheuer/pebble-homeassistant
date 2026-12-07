@@ -26,18 +26,11 @@ if [ "${2:-}" = config ]; then
   CONFIG_SHOT="$OUT/00_settings_page.png" timeout 90 pebble emu-app-config --emulator "$P" >/dev/null 2>&1
 fi
 sleep 4
-shot 01_dashboards
-shot 02_views select
-shot 03_view select
+shot 01_default_dashboard
 shot 04_urlaub down down down down down down
 shot 05_confirm select
 shot 06_toggled up
 shot 07_alarm_options up long:select
 shot 08_back back
-shot 09_klima back down select down down down down down
-shot 10_climate_options long:select
-shot 11_adjust select
-shot 12_adjust_up up up
-shot 13_after_set select
-shot 14_details long:select down down down down select
+shot 14_details down long:select down down down select
 shot 15_details_scrolled down down

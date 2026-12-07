@@ -64,7 +64,7 @@ Pebble.addEventListener('webviewclosed', function (e) {
   }
   var old = loadSettings() || {};
   var settings = { url: (data.url || '').trim(), token: data.token || old.token || '' };
-  if (data.start && typeof data.start === 'object') {
+  if (data.start && typeof data.start === 'object' && data.start.dashboard) {
     settings.start = { dashboard: String(data.start.dashboard || ''), view: String(data.start.view || '') };
   } else if (data.start === undefined && old.start) {
     settings.start = old.start;

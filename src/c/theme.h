@@ -11,6 +11,9 @@
 #define THEME_SUB_FG PBL_IF_COLOR_ELSE(GColorDarkGray, GColorBlack)
 #define THEME_ON PBL_IF_COLOR_ELSE(GColorChromeYellow, GColorBlack)
 #define THEME_ACCENT PBL_IF_COLOR_ELSE(GColorVividCerulean, GColorBlack)
+// View divider inside a dashboard list: darker than the title bar, different from the grey sections
+#define THEME_VIEW_BG PBL_IF_COLOR_ELSE(GColorOxfordBlue, GColorBlack)
+#define THEME_VIEW_FG GColorWhite
 
 // The SDK has no display-size helper. Emery (Pebble Time 2, 200x228) gets larger fonts and rows.
 #if defined(PBL_PLATFORM_EMERY)

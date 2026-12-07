@@ -24,7 +24,13 @@ FakeHA.prototype.getDashboardConfig = function (urlPath, cb) {
   if (urlPath === 'map') return cb(null, { strategy: { type: 'map' } });
   var e = new Error('No config found.'); e.code = 'config_not_found'; cb(e);
 };
-FakeHA.prototype.callService = function (service, data, cb) { this.calls.push({ service: service, data: data }); cb(null, {}); };
+FakeHA.prototype.defaultPanel = 'dashboard-zuhause';
+FakeHA.prototype.getDefaultPanel = function (cb) { cb(this.defaultPanel); };
+FakeHA.prototype.callService = function (service, data, cb) {
+  this.calls.push({ service: service, data: data });
+  if (data && data.code !== undefined && data.code !== '1234') return cb(new Error('Falscher Code'));
+  cb(null, {});
+};
 FakeHA.prototype.renderTemplate = function (tpl, cb) {
   cb(null, tpl.indexOf('Hauptsteckdose') >= 0 ? '⚠️ **Hauptsteckdose ist aus.** Die Aquarientechnik hat möglicherweise keinen Strom.' : '');
 };

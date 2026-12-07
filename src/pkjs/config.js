@@ -21,7 +21,7 @@ function page(current, choices) {
     '<input id="token" name="token" type="password" autocomplete="off" placeholder="' + (hasToken ? 'Gespeichert, leer lassen zum Behalten' : 'Token einfügen') + '">' +
     '<p>Profil → Sicherheit → Langlebige Zugangstoken → Token erstellen.</p>' +
     '<label for="start">Beim Start öffnen</label>' + startSelect(current && current.start, choices) +
-    '<p>' + (choices.length ? 'Die App öffnet direkt dieses Dashboard oder diese Ansicht. Zurück führt zur Liste darüber.'
+    '<p>' + (choices.length ? 'Die App startet in diesem Dashboard. Bei einer Ansicht springt sie direkt dorthin. Zurück zeigt alle Dashboards.'
       : 'Dashboards erscheinen hier, sobald die App einmal mit Home Assistant verbunden war.') + '</p>' +
     '<p class="err" id="err">Bitte Adresse und Token angeben.</p>' +
     '<button type="submit" id="save">Speichern</button></form></main><script>' +
@@ -38,7 +38,7 @@ function page(current, choices) {
 
 function startSelect(start, choices) {
   var cur = start ? JSON.stringify({ dashboard: start.dashboard, view: start.view }) : '';
-  var html = '<select id="start" name="start"><option value="">Dashboard-Liste (Standard)</option>';
+  var html = '<select id="start" name="start"><option value="">Standard-Dashboard aus Home Assistant</option>';
   var found = !cur;
   var group = null;
   choices.forEach(function (c) {
