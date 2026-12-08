@@ -26,10 +26,21 @@ FakeHA.prototype.getDashboardConfig = function (urlPath, cb) {
   var e = new Error('No config found.'); e.code = 'config_not_found'; cb(e);
 };
 FakeHA.prototype.defaultPanel = 'dashboard-zuhause';
-FakeHA.prototype.getPreferredPipeline = function (cb) { cb({ agent_id: 'conversation.test', language: 'de' }); };
+FakeHA.prototype.getPreferredPipeline = function (cb) { cb({ id: 'p1', agent_id: 'conversation.test', language: 'de' }); };
 FakeHA.prototype.converse = function (opts, cb) {
   this.conversations.push(JSON.parse(JSON.stringify(opts)));
   cb(null, { conversation_id: 'c1', response: { response_type: 'action_done', speech: { plain: { speech: 'Antwort auf: ' + opts.text } } } });
+};
+// Assist pipeline: the test drives the events with pipelineEvent(); audio frames are recorded.
+FakeHA.prototype.runPipeline = function (opts, onEvent, cb) {
+  this.pipelineRuns = (this.pipelineRuns || []).concat([JSON.parse(JSON.stringify(opts))]);
+  this.audio = [];
+  this.pipelineEvent = function (type, data) { onEvent({ type: type, data: data }); };
+  if (cb) cb(null);
+};
+FakeHA.prototype.sendAudio = function (id, audio) {
+  this.audio.push({ id: id, bytes: audio ? audio.byteLength : 0 });
+  return true;
 };
 FakeHA.prototype.getDefaultPanel = function (cb) { cb(this.defaultPanel); };
 FakeHA.prototype.callService = function (service, data, cb) {

@@ -50,6 +50,19 @@ Pebble.addEventListener('appmessage', function (e) {
   });
 });
 
+// Raw audio from the watch microphone (emery, gabbro): 16 kHz, 16 bit mono PCM in ~100 ms chunks.
+Pebble.addEventListener('audiostreamstart', function (e) {
+  app.voiceStart(e && e.sampleRate);
+});
+
+Pebble.addEventListener('audiostream', function (e) {
+  if (e && e.data) app.voiceData(e.data);
+});
+
+Pebble.addEventListener('audiostreamstop', function () {
+  app.voiceEnd();
+});
+
 Pebble.addEventListener('showConfiguration', function () {
   Pebble.openURL(config.page(loadSettings(), app.startChoices(), app.phrases()));
 });

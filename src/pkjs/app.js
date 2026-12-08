@@ -8,17 +8,17 @@ var text_ = text;
 var CMD = {
   GET_DASHBOARDS: 1, GET_DASHBOARD: 2, PRIMARY: 4, GET_OPTIONS: 5, OPTION: 6,
   SET_VALUE: 7, GET_DETAIL: 8, CONFIRMED: 10, VIEW_CLOSED: 11, CODE: 12,
-  GET_ASSIST: 13, ASSIST_TEXT: 14, ASSIST_PHRASE: 15
+  GET_ASSIST: 13, ASSIST_TEXT: 14, ASSIST_PHRASE: 15, ASSIST_LISTEN: 16, ASSIST_CANCEL: 17
 };
 var MSG = {
   LIST_BEGIN: 101, SECTION: 102, ROWS: 103, LIST_END: 104, TOAST: 105, ADJUST: 106, DETAIL: 107,
   ROW_UPDATE: 108, ERROR: 109, CONFIRM: 110, READY: 111, OPEN: 112,
-  FOCUS: 113, CODE: 114
+  FOCUS: 113, CODE: 114, MIC_STOP: 115, ANSWER: 116
 };
 // Level 1 (a separate view list) is gone: a dashboard shows all its views in one list.
 var LEVEL = { DASHBOARDS: 0, ITEMS: 2, OPTIONS: 3, ASSIST: 4 };
 var ROW_ASSIST = -2;    // dashboard list row that opens Assist
-var ROW_DICTATE = -1;   // Assist list row that starts dictation
+var ROW_DICTATE = -1;   // Assist list row: speak (watch microphone or dictation)
 var DEFAULT_PHRASES = ['Wie ist das Wetter?', 'Welche Lichter sind an?'];
 var CONVERSATION_MS = 5 * 60 * 1000; // follow-up questions keep the conversation this long
 var SECTION_VIEW = 1;   // section flag: first section of a view, sub carries the view title
@@ -52,6 +52,7 @@ function App(opts) {
   this.pipeline = undefined;     // preferred Assist pipeline { agent_id, language } or null
   this.conversation = null;      // { id, at } of the last Assist answer
   this.pendingAssist = null;     // question that arrived before the connection was ready
+  this.voice = null;             // spoken question streaming from the watch microphone
 }
 
 App.prototype.start = function () {
@@ -120,6 +121,8 @@ App.prototype.onWatchMessage = function (payload) {
     return this.error('Bitte Adresse und Token in den App-Einstellungen eintragen.');
   }
   if (cmd === CMD.GET_ASSIST) return this.sendAssist();
+  if (cmd === CMD.ASSIST_LISTEN) return this.loadPipeline(function () {});
+  if (cmd === CMD.ASSIST_CANCEL) return this.voiceCancel();
   if (cmd === CMD.ASSIST_PHRASE) return this.assist(this.phrases()[idx]);
   if (cmd === CMD.ASSIST_TEXT) {
     if (!this.connected) {
@@ -537,15 +540,16 @@ App.prototype.phrases = function () {
 };
 
 App.prototype.sendAssist = function () {
-  var rows = [{ idx: ROW_DICTATE, title: 'Sprechen', sub: 'Frage per Diktat' }];
+  var rows = [{ idx: ROW_DICTATE, title: 'Sprechen', sub: 'Frage stellen' }];
   this.phrases().forEach(function (p, i) { rows.push({ idx: i, title: p, sub: '' }); });
   this.sendList(LEVEL.ASSIST, -1, 'Assist', [{ title: '', rows: rows }]);
   return null;
 };
 
+// Answer large, question small above it (the watch leaves the question out when space is short).
 App.prototype.answer = function (question, text) {
-  var body = '\u201e' + question + '\u201c\n\n' + text;
-  this.send({ cmd: MSG.DETAIL, title: 'Assist', text: text_.truncate(body, 500, true) });
+  this.send({ cmd: MSG.ANSWER, sub: text_.truncate(question || '', 150),
+              text: text_.truncate(text, 500, true) });
 };
 
 // Asks the conversation agent of the preferred Assist pipeline and shows its answer.
@@ -560,9 +564,8 @@ App.prototype.assist = function (question) {
       opts.agent_id = self.pipeline.agent_id;
       opts.language = self.pipeline.language;
     }
-    if (self.conversation && Date.now() - self.conversation.at < CONVERSATION_MS) {
-      opts.conversation_id = self.conversation.id;
-    }
+    var conv = self.recentConversation();
+    if (conv) opts.conversation_id = conv;
     self.ha.converse(opts, function (err, res) {
       if (err) return self.answer(question, 'Fehler: ' + (err.message || 'unbekannt'));
       if (res && res.conversation_id) self.conversation = { id: res.conversation_id, at: Date.now() };
@@ -572,15 +575,144 @@ App.prototype.assist = function (question) {
       self.answer(question, speech || 'Keine Antwort.');
     });
   };
-  if (this.pipeline !== undefined) {
-    ask();
+  this.loadPipeline(ask);
+  return null;
+};
+
+// Loads the preferred pipeline once; callback() when known.
+App.prototype.loadPipeline = function (callback) {
+  var self = this;
+  if (this.pipeline !== undefined || !this.ha) {
+    callback();
     return null;
   }
+  if (this.pipelineWaiting) {
+    this.pipelineWaiting.push(callback);
+    return null;
+  }
+  this.pipelineWaiting = [callback];
   this.ha.getPreferredPipeline(function (p) {
     self.pipeline = p;
-    ask();
+    var waiting = self.pipelineWaiting;
+    self.pipelineWaiting = null;
+    waiting.forEach(function (fn) { fn(); });
   });
   return null;
+};
+
+App.prototype.recentConversation = function () {
+  return this.conversation && Date.now() - this.conversation.at < CONVERSATION_MS ? this.conversation.id : null;
+};
+
+// ------------------------------------------------------------ Assist by voice
+// The watch streams raw microphone audio (16 kHz, 16 bit mono PCM). It goes to Home Assistant's
+// Assist pipeline from speech-to-text to the conversation agent; the recognised question and the
+// answer are shown on the watch. Home Assistant detects the end of speech and the watch stops.
+
+App.prototype.voiceStart = function (sampleRate) {
+  var self = this;
+  if (this.voice) this.voiceCancel();
+  var v = { chunks: [], handler: null, ended: false, cancelled: false, question: '', done: false };
+  this.voice = v;
+  if (!this.settings || !this.settings.url || !this.settings.token || !this.ha) {
+    v.done = true;
+    this.send({ cmd: MSG.MIC_STOP });
+    return this.error('Bitte Adresse und Token in den App-Einstellungen eintragen.');
+  }
+  var ha = this.ha;
+  this.loadPipeline(function () {
+    if (v.cancelled || self.voice !== v) return;
+    var opts = { sampleRate: sampleRate || 16000, timeout: 60 };
+    if (self.pipeline && self.pipeline.id) opts.pipeline = self.pipeline.id;
+    var conv = self.recentConversation();
+    if (conv) opts.conversation_id = conv;
+    ha.runPipeline(opts, function (event) { self.voiceEvent(v, ha, event); }, function (err) {
+      if (err) self.voiceFail(v, 'Fehler: ' + (err.message || 'Assist nicht verfügbar'));
+    });
+  });
+  return null;
+};
+
+App.prototype.voiceData = function (buffer) {
+  var v = this.voice;
+  if (!v || v.ended || v.done) return;
+  if (v.handler === null) {
+    v.chunks.push(buffer);
+  } else {
+    this.ha.sendAudio(v.handler, buffer);
+  }
+};
+
+App.prototype.voiceEnd = function () {
+  var v = this.voice;
+  if (!v || v.ended) return;
+  v.ended = true;
+  if (v.handler !== null && !v.done) this.ha.sendAudio(v.handler, null);
+};
+
+App.prototype.voiceCancel = function () {
+  var v = this.voice;
+  if (!v) return null;
+  v.cancelled = true;
+  v.done = true;
+  if (v.handler !== null && !v.ended && this.ha) this.ha.sendAudio(v.handler, null);
+  v.ended = true;
+  this.voice = null;
+  return null;
+};
+
+App.prototype.voiceFail = function (v, message) {
+  if (v.done) return;
+  v.done = true;
+  if (!v.ended) this.send({ cmd: MSG.MIC_STOP });
+  if (this.voice === v) this.voice = null;
+  this.answer(v.question, message);
+};
+
+App.prototype.voiceEvent = function (v, ha, event) {
+  if (v.cancelled || !event) return;
+  var data = event.data || {};
+  switch (event.type) {
+    case 'run-start': {
+      var id = data.runner_data && data.runner_data.stt_binary_handler_id;
+      if (typeof id !== 'number') return this.voiceFail(v, 'Spracherkennung nicht verfügbar.');
+      v.handler = id;
+      v.chunks.forEach(function (c) { ha.sendAudio(id, c); });
+      v.chunks = [];
+      if (v.ended) ha.sendAudio(id, null);
+      return;
+    }
+    case 'stt-vad-end':
+      // Home Assistant heard the end of the question: the watch can stop listening.
+      if (!v.ended) this.send({ cmd: MSG.MIC_STOP });
+      return;
+    case 'stt-end': {
+      v.question = String((data.stt_output && data.stt_output.text) || '').trim();
+      if (!v.ended) this.send({ cmd: MSG.MIC_STOP });
+      if (v.question) {
+        this.answer(v.question, 'Denke nach \u2026');
+      }
+      return;
+    }
+    case 'intent-end': {
+      var out = data.intent_output || {};
+      if (out.conversation_id) this.conversation = { id: out.conversation_id, at: Date.now() };
+      var r = out.response || {};
+      var speech = r.speech && r.speech.plain && r.speech.plain.speech;
+      if (!speech && r.response_type === 'error') speech = 'Das hat nicht geklappt.';
+      v.done = true;
+      if (this.voice === v) this.voice = null;
+      return this.answer(v.question, speech || 'Keine Antwort.');
+    }
+    case 'error': {
+      var msg = data.code === 'stt-no-text-recognized' ? 'Nichts verstanden.'
+        : 'Fehler: ' + (data.message || data.code || 'unbekannt');
+      return this.voiceFail(v, msg);
+    }
+    case 'run-end':
+      if (!v.done) this.voiceFail(v, 'Keine Antwort.');
+      return;
+  }
 };
 
 function pad2(n) {

@@ -9,7 +9,9 @@ import argparse
 import asyncio
 import json
 import pathlib
+import struct
 import time
+import wave
 
 import websockets
 
@@ -17,6 +19,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures"
 TOKEN = "test-token"
 ALARM_CODE = "1234"  # code of the mock alarm panel and locks with a code_format
+# What the mock speech-to-text "hears" in spoken audio, one after the other.
+STT_TEXTS = ["Wie ist das Wetter?", "Was ist heute zu Hause los?"]
 
 
 def load(name):
@@ -30,6 +34,8 @@ class MockHA:
         self.log_path = pathlib.Path(log_path)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self.clients = set()
+        self.runs = {}  # websocket -> running Assist pipeline
+        self.spoken = 0
 
     def apply(self, domain, service, data, target):
         """Simulate the effect of a few services so the watch sees state changes."""
@@ -90,6 +96,11 @@ class MockHA:
             w = self.states["weather.home"]["attributes"]
             return "Draußen ist es bewölkt bei %s °C und %s %% Luftfeuchte." % (
                 str(w["temperature"]).replace(".", ","), w["humidity"])
+        if "zu hause" in q:
+            return ("Heute ist einiges los: Die Waschmaschine ist seit 20 Minuten fertig, im Wohnzimmer "
+                    "sind 22,5 °C, der Akku des Autos steht bei 64 % und lädt bis 18 Uhr. Das Aquarium "
+                    "hat 25 °C. Im Garten ist der Rasensprenger für 19 Uhr geplant, und die Alarmanlage "
+                    "ist unscharf. Morgen früh soll es regnen.")
         if "licht" in q:
             on = [s["attributes"].get("friendly_name", e) for e, s in self.states.items()
                   if e.startswith("light.") and s["state"] == "on"]
@@ -111,6 +122,70 @@ class MockHA:
                 return True
         return False
 
+    async def pipeline_event(self, ws, etype, data):
+        run = self.runs[ws]
+        await ws.send(json.dumps({"id": run["id"], "type": "event", "event": {"type": etype, "data": data}}))
+
+    async def audio(self, ws, raw):
+        """Binary STT audio like Home Assistant's: handler id byte, then 16 kHz 16 bit mono PCM; the
+        id byte alone ends the audio. A simple energy VAD ends the speech after 0.6 s of silence."""
+        run = self.runs.get(ws)
+        if not run or run["ended"] or raw[0] != run["handler"]:
+            return
+        pcm = raw[1:]
+        if pcm:
+            run["pcm"] += pcm
+            n = len(pcm) // 2
+            samples = struct.unpack("<%dh" % n, pcm[:n * 2])
+            rms = (sum(x * x for x in samples) / max(n, 1)) ** 0.5
+            if rms > 500:
+                if not run["speech"]:
+                    await self.pipeline_event(ws, "stt-vad-start", {"timestamp": 0})
+                run["speech"] += n
+                run["silence"] = 0
+            elif run["speech"]:
+                run["silence"] += n
+            if run["speech"] > 16000 * 0.3 and run["silence"] > 16000 * 0.6:
+                await self.pipeline_event(ws, "stt-vad-end", {"timestamp": 0})
+                await self.finish_run(ws)
+            return
+        await self.finish_run(ws)
+
+    async def finish_run(self, ws):
+        run = self.runs[ws]
+        if run["ended"]:
+            return
+        run["ended"] = True
+        pcm = bytes(run["pcm"])
+        out = self.log_path.parent / "assist_audio.wav"
+        with wave.open(str(out), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(pcm)
+        # Mock speech-to-text: speech becomes the configured question, silence nothing.
+        text = ""
+        if run["speech"]:
+            text = STT_TEXTS[self.spoken % len(STT_TEXTS)]
+            self.spoken += 1
+        with self.log_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"time": time.time(), "domain": "assist_pipeline", "service": "run",
+                                "service_data": dict(run["msg"], audio_bytes=len(pcm), speech_samples=run["speech"],
+                                                     stt_text=text, conversation_id=run["conversation_id"]),
+                                "target": {}}, ensure_ascii=False) + "\n")
+        if not text:
+            await self.pipeline_event(ws, "error", {"code": "stt-no-text-recognized", "message": "No text recognized"})
+            await self.pipeline_event(ws, "run-end", None)
+            return
+        await self.pipeline_event(ws, "stt-end", {"stt_output": {"text": text}})
+        await self.pipeline_event(ws, "intent-start", {"engine": "conversation.home_assistant", "language": "de",
+                                                       "intent_input": text})
+        await self.pipeline_event(ws, "intent-end", {"processed_locally": True, "intent_output": {
+            "conversation_id": "mock-conversation", "continue_conversation": False,
+            "response": {"response_type": "query_answer", "language": "de",
+                         "speech": {"plain": {"speech": self.answer(text), "extra_data": None}}}}})
+        await self.pipeline_event(ws, "run-end", None)
+
     async def handler(self, ws):
         self.clients.add(ws)
         subs = {}
@@ -122,6 +197,9 @@ class MockHA:
                 return
             await ws.send(json.dumps({"type": "auth_ok", "ha_version": "2026.12.0"}))
             async for raw in ws:
+                if isinstance(raw, bytes):
+                    await self.audio(ws, raw)
+                    continue
                 msg = json.loads(raw)
                 mid = msg.get("id")
                 t = msg.get("type")
@@ -151,6 +229,14 @@ class MockHA:
                     await result({"conversation_id": "mock-conversation", "continue_conversation": False,
                                   "response": {"response_type": "query_answer", "language": "de",
                                                "speech": {"plain": {"speech": self.answer(question), "extra_data": None}}}})
+                elif t == "assist_pipeline/run":
+                    await result()
+                    self.runs[ws] = {"id": mid, "handler": 1, "pcm": bytearray(), "speech": 0, "silence": 0,
+                                     "vad_end": False, "ended": False, "conversation_id": msg.get("conversation_id"),
+                                     "msg": {k: msg.get(k) for k in ("start_stage", "end_stage", "input", "pipeline")}}
+                    await self.pipeline_event(ws, "run-start", {"pipeline": msg.get("pipeline"), "language": "de",
+                                                                "runner_data": {"stt_binary_handler_id": 1, "timeout": 300}})
+                    await self.pipeline_event(ws, "stt-start", {"engine": "stt.mock", "metadata": {"sample_rate": 16000}})
                 elif t == "lovelace/dashboards/list":
                     await result([
                         {"id": "dashboard_zuhause", "url_path": "dashboard-zuhause", "title": "Zuhause", "mode": "storage"},

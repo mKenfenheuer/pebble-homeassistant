@@ -119,6 +119,114 @@ void dialogs_detail(const char *title, const char *text) {
   window_stack_push(s_detail_window, true);
 }
 
+// ---------------------------------------------------------------- Assist answer
+// The answer in a large font, the question small above it. When both do not fit on one screen,
+// the question is left out so the answer gets all the room.
+
+static Window *s_answer_window;
+static ScrollLayer *s_answer_scroll;
+static TextLayer *s_answer_question;
+static TextLayer *s_answer_text;
+static char s_answer_question_buf[160];
+static char s_answer_text_buf[512];
+
+// Emery and gabbro (Round 2) have room for the largest answer font.
+#if defined(PBL_PLATFORM_EMERY) || defined(PBL_PLATFORM_GABBRO)
+#define ANSWER_FONT_LARGE FONT_KEY_GOTHIC_28_BOLD
+#define ANSWER_FONT_SMALL FONT_KEY_GOTHIC_24_BOLD
+#define QUESTION_FONT FONT_KEY_GOTHIC_18
+#else
+#define ANSWER_FONT_LARGE FONT_KEY_GOTHIC_24_BOLD
+#define ANSWER_FONT_SMALL FONT_KEY_GOTHIC_18_BOLD
+#define QUESTION_FONT FONT_KEY_GOTHIC_14
+#endif
+
+static int prv_text_height(const char *text, const char *font, int w) {
+  return graphics_text_layout_get_content_size(text, fonts_get_system_font(font), GRect(0, 0, w, 4000),
+                                               GTextOverflowModeWordWrap, GTextAlignmentLeft).h;
+}
+
+static void prv_answer_load(Window *window) {
+  Layer *root = window_get_root_layer(window);
+  GRect b = layer_get_bounds(root);
+  int inset = PBL_IF_ROUND_ELSE(22, 6);
+  int top = PBL_IF_ROUND_ELSE(26, 4);
+  int bottom = PBL_IF_ROUND_ELSE(36, 10);
+  int w = b.size.w - 2 * inset;
+  GTextAlignment align = PBL_IF_ROUND_ELSE(GTextAlignmentCenter, GTextAlignmentLeft);
+
+  // Very long answers get a somewhat smaller font so they stay readable without endless scrolling.
+  const char *font = ANSWER_FONT_LARGE;
+  int answer_h = prv_text_height(s_answer_text_buf, font, w);
+  if (answer_h > 3 * b.size.h) {
+    font = ANSWER_FONT_SMALL;
+    answer_h = prv_text_height(s_answer_text_buf, font, w);
+  }
+  int question_h = s_answer_question_buf[0] ? prv_text_height(s_answer_question_buf, QUESTION_FONT, w) + 4 : 0;
+  if (question_h && top + question_h + answer_h + bottom > b.size.h) {
+    question_h = 0;  // no room: the answer matters more
+  }
+
+  s_answer_scroll = scroll_layer_create(b);
+  scroll_layer_set_click_config_onto_window(s_answer_scroll, window);
+
+  s_answer_question = text_layer_create(GRect(inset, top, w, question_h));
+  text_layer_set_font(s_answer_question, fonts_get_system_font(QUESTION_FONT));
+  text_layer_set_text_color(s_answer_question, THEME_SUB_FG);
+  text_layer_set_text_alignment(s_answer_question, align);
+  text_layer_set_text(s_answer_question, question_h ? s_answer_question_buf : "");
+  layer_set_hidden(text_layer_get_layer(s_answer_question), question_h == 0);
+
+  int y = top + question_h;
+  if (question_h == 0 && answer_h + top + bottom < b.size.h) {
+    y = (b.size.h - answer_h) / 2 - 4;  // a short answer alone sits in the middle
+  }
+  s_answer_text = text_layer_create(GRect(inset, y, w, answer_h + 8));
+  text_layer_set_font(s_answer_text, fonts_get_system_font(font));
+  text_layer_set_text_alignment(s_answer_text, align);
+  text_layer_set_text(s_answer_text, s_answer_text_buf);
+  scroll_layer_set_content_size(s_answer_scroll, GSize(b.size.w, y + answer_h + bottom));
+
+  scroll_layer_add_child(s_answer_scroll, text_layer_get_layer(s_answer_question));
+  scroll_layer_add_child(s_answer_scroll, text_layer_get_layer(s_answer_text));
+  layer_add_child(root, scroll_layer_get_layer(s_answer_scroll));
+#if defined(PBL_ROUND)
+  // Let the lines follow the round screen edge instead of being cut off; with paging the gaps the
+  // text flow leaves between pages line up with the scroll steps.
+  scroll_layer_set_paging(s_answer_scroll, true);
+  text_layer_enable_screen_text_flow_and_paging(s_answer_text, 4);
+  // The flow makes the text taller: measure again.
+  text_layer_set_size(s_answer_text, GSize(w, 4000));
+  GSize flowed = text_layer_get_content_size(s_answer_text);
+  text_layer_set_size(s_answer_text, GSize(w, flowed.h + 8));
+  scroll_layer_set_content_size(s_answer_scroll, GSize(b.size.w, y + flowed.h + bottom));
+#endif
+}
+
+static void prv_answer_unload(Window *window) {
+  text_layer_destroy(s_answer_question);
+  text_layer_destroy(s_answer_text);
+  scroll_layer_destroy(s_answer_scroll);
+  window_destroy(window);
+  s_answer_window = NULL;
+}
+
+void dialogs_answer(const char *question, const char *answer) {
+  bool animated = true;
+  if (s_answer_window) {
+    window_stack_remove(s_answer_window, false);
+    animated = false;  // replacing "Denke nach …" by the answer
+  }
+  strncpy(s_answer_question_buf, question ? question : "", sizeof(s_answer_question_buf) - 1);
+  strncpy(s_answer_text_buf, answer ? answer : "", sizeof(s_answer_text_buf) - 1);
+  s_answer_window = window_create();
+  window_set_window_handlers(s_answer_window, (WindowHandlers){
+    .load = prv_answer_load,
+    .unload = prv_answer_unload,
+  });
+  window_stack_push(s_answer_window, animated);
+}
+
 // ---------------------------------------------------------------- Action bar helpers
 
 static GBitmap *s_icon_check;

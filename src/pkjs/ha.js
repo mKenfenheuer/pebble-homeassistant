@@ -153,12 +153,12 @@ HomeAssistant.prototype.getDefaultPanel = function (callback) {
   });
 };
 
-// Preferred Assist pipeline: callback({ agent_id, language }) or null.
+// Preferred Assist pipeline: callback({ id, agent_id, language }) or null.
 HomeAssistant.prototype.getPreferredPipeline = function (callback) {
   this.send({ type: 'assist_pipeline/pipeline/list' }, function (err, res) {
     if (err || !res || !res.pipelines) return callback(null);
     var p = res.pipelines.filter(function (x) { return x.id === res.preferred_pipeline; })[0] || res.pipelines[0];
-    callback(p ? { agent_id: p.conversation_engine, language: p.language } : null);
+    callback(p ? { id: p.id, agent_id: p.conversation_engine, language: p.language } : null);
   });
 };
 
@@ -169,6 +169,45 @@ HomeAssistant.prototype.converse = function (opts, callback) {
   if (opts.agent_id) payload.agent_id = opts.agent_id;
   if (opts.conversation_id) payload.conversation_id = opts.conversation_id;
   this.send(payload, callback);
+};
+
+// Runs an Assist pipeline from speech-to-text to the conversation agent with audio sent by
+// sendAudio(); onEvent gets every pipeline event ({ type, data }). Returns nothing: the
+// stt_binary_handler_id needed for the audio arrives in the run-start event.
+HomeAssistant.prototype.runPipeline = function (opts, onEvent, callback) {
+  var payload = {
+    type: 'assist_pipeline/run',
+    start_stage: 'stt',
+    end_stage: 'intent',
+    input: { sample_rate: opts.sampleRate || 16000 }
+  };
+  if (opts.pipeline) payload.pipeline = opts.pipeline;
+  if (opts.conversation_id) payload.conversation_id = opts.conversation_id;
+  if (opts.timeout) payload.timeout = opts.timeout;
+  var self = this;
+  var handler = function (event) {
+    if (event && (event.type === 'run-end' || event.type === 'error')) {
+      // The run is over: stop routing events for this id.
+      for (var id in self.eventHandlers) {
+        if (self.eventHandlers[id] === handler) delete self.eventHandlers[id];
+      }
+    }
+    onEvent(event);
+  };
+  this.subscribe(payload, handler, callback);
+};
+
+// Sends PCM audio (an ArrayBuffer or Uint8Array) to a pipeline's speech-to-text stage. Without
+// audio it tells Home Assistant that the audio has ended.
+HomeAssistant.prototype.sendAudio = function (handlerId, audio) {
+  if (!this.ready || !this.ws) return false;
+  var bytes = audio ? new Uint8Array(audio.buffer ? audio.buffer : audio,
+                                     audio.byteOffset || 0, audio.byteLength) : null;
+  var frame = new Uint8Array(1 + (bytes ? bytes.length : 0));
+  frame[0] = handlerId;
+  if (bytes) frame.set(bytes, 1);
+  this.ws.send(frame.buffer);
+  return true;
 };
 
 HomeAssistant.prototype.callService = function (service, data, callback) {

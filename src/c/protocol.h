@@ -15,6 +15,8 @@ enum {
   CMD_GET_ASSIST = 13,     // list for the Assist window: dictation and saved phrases
   CMD_ASSIST_TEXT = 14,    // text = dictated question
   CMD_ASSIST_PHRASE = 15,  // idx = saved phrase
+  CMD_ASSIST_LISTEN = 16,  // watch microphone stream starts: prepare the Assist pipeline
+  CMD_ASSIST_CANCEL = 17,  // the user cancelled the microphone stream: discard it
 };
 
 // Commands from phone to watch
@@ -32,6 +34,8 @@ enum {
   MSG_READY = 111,
   MSG_FOCUS = 113,  // select the first row of section sec
   MSG_CODE = 114,   // ask for a code (alarm panel, lock)
+  MSG_MIC_STOP = 115,
+  MSG_ANSWER = 116,    // Assist: sub = question (small), text = answer (large)  // Home Assistant detected the end of speech: stop the microphone
   MSG_OPEN = 112,  // open row idx of the list at level, as if selected (start dashboard/view)
 };
 
@@ -46,7 +50,7 @@ enum {
 // Special row ids
 enum {
   ROW_ID_ASSIST = -2,   // dashboard list: opens the Assist window
-  ROW_ID_DICTATE = -1,  // Assist window: start dictation
+  ROW_ID_DICTATE = -1,  // Assist window: speak (microphone stream, or dictation without one)
 };
 
 // CMD_GET_DASHBOARDS value: do not open the start dashboard (quick launch into Assist)

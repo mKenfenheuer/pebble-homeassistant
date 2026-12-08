@@ -226,7 +226,7 @@ static void prv_select(MenuLayer *menu, MenuIndex *index, void *ctx) {
       break;
     case LEVEL_ASSIST:
       if (r->idx == ROW_ID_DICTATE) {
-        assist_dictate();
+        assist_listen();
       } else {
         assist_phrase(r->idx, r->title);
       }
@@ -516,6 +516,6 @@ void list_window_open_assist(bool dictate) {
   prv_push(LEVEL_ASSIST, -1, "Assist", !dictate);
   comm_send(CMD_GET_ASSIST, 0, 0);
   if (dictate) {
-    assist_dictate();
+    assist_listen();
   }
 }

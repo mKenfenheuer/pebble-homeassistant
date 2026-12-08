@@ -364,9 +364,9 @@ test('app: Assist list, phrases and the answer of the preferred pipeline', async
   env.sent.length = 0;
   env.app.onWatchMessage({ cmd: App.CMD.ASSIST_TEXT, text: 'Mach das Licht an' });
   assert.deepStrictEqual(env.ha.conversations[0], { text: 'Mach das Licht an', agent_id: 'conversation.test', language: 'de' });
-  var d = env.sent.filter(function (m) { return m.cmd === App.MSG.DETAIL; })[0];
-  assert.strictEqual(d.title, 'Assist');
-  assert.strictEqual(d.text, '\u201eMach das Licht an\u201c\n\nAntwort auf: Mach das Licht an');
+  var d = env.sent.filter(function (m) { return m.cmd === App.MSG.ANSWER; })[0];
+  assert.strictEqual(d.sub, 'Mach das Licht an');
+  assert.strictEqual(d.text, 'Antwort auf: Mach das Licht an');
 
   // A follow-up keeps the conversation; a phrase is sent by its index.
   env.app.onWatchMessage({ cmd: App.CMD.ASSIST_PHRASE, idx: 0 });
@@ -383,6 +383,39 @@ test('app: Assist from quick launch skips the start dashboard and waits for the 
   env.sent.length = 0;
   env.app.onWatchMessage({ cmd: App.CMD.GET_DASHBOARDS, value: 1 });
   assert.strictEqual(env.sent.filter(function (m) { return m.cmd === App.MSG.OPEN; }).length, 0);
+});
+
+test('app: Assist by voice buffers audio until the pipeline runs and shows question and answer', async function () {
+  var env = makeApp();
+  await waitReady(env);
+  env.sent.length = 0;
+  env.app.voiceStart(16000);
+  assert.deepStrictEqual(env.ha.pipelineRuns[0], { sampleRate: 16000, timeout: 60, pipeline: 'p1' });
+  env.app.voiceData(new ArrayBuffer(3200));
+  env.app.voiceData(new ArrayBuffer(3200));
+  assert.strictEqual(env.ha.audio.length, 0);
+  env.ha.pipelineEvent('run-start', { runner_data: { stt_binary_handler_id: 7 } });
+  env.app.voiceData(new ArrayBuffer(3200));
+  assert.deepStrictEqual(env.ha.audio, [{ id: 7, bytes: 3200 }, { id: 7, bytes: 3200 }, { id: 7, bytes: 3200 }]);
+  env.ha.pipelineEvent('stt-vad-end', {});
+  assert.strictEqual(env.sent[0].cmd, App.MSG.MIC_STOP);
+  env.app.voiceEnd();
+  assert.deepStrictEqual(env.ha.audio[3], { id: 7, bytes: 0 });
+  env.ha.pipelineEvent('stt-end', { stt_output: { text: 'Licht an' } });
+  assert.deepStrictEqual(env.sent[env.sent.length - 1], { cmd: App.MSG.ANSWER, sub: 'Licht an', text: 'Denke nach \u2026' });
+  env.ha.pipelineEvent('intent-end', { intent_output: { conversation_id: 'c9', response: { speech: { plain: { speech: 'Erledigt.' } } } } });
+  assert.deepStrictEqual(env.sent[env.sent.length - 1], { cmd: App.MSG.ANSWER, sub: 'Licht an', text: 'Erledigt.' });
+  assert.strictEqual(env.app.voice, null);
+  // The next question continues the conversation.
+  env.app.voiceStart(16000);
+  assert.strictEqual(env.ha.pipelineRuns[1].conversation_id, 'c9');
+  // Back on the watch: the audio ends and later events are ignored.
+  env.ha.pipelineEvent('run-start', { runner_data: { stt_binary_handler_id: 8 } });
+  env.sent.length = 0;
+  env.app.onWatchMessage({ cmd: App.CMD.ASSIST_CANCEL });
+  assert.deepStrictEqual(env.ha.audio[env.ha.audio.length - 1], { id: 8, bytes: 0 });
+  env.ha.pipelineEvent('error', { code: 'stt-no-text-recognized' });
+  assert.strictEqual(env.sent.length, 0);
 });
 
 test('settings: phrases are saved one per line', function () {

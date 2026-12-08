@@ -74,6 +74,23 @@
           "file": "images/action_minus.png"
         }
       ]
-    }
+    },
+    "usesPermissions": [
+      {
+        "name": "Internet",
+        "reason": "Verbindung zu deinem Home Assistant",
+        "required": true
+      },
+      {
+        "name": "LocalNetwork",
+        "reason": "Verbindung zu Home Assistant im Heimnetz",
+        "required": false
+      },
+      {
+        "name": "WatchMicrophone",
+        "reason": "Fragen an Home Assistant Assist per Sprache",
+        "required": false
+      }
+    ]
   }
 }

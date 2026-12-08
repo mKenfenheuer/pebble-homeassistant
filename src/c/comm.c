@@ -1,4 +1,5 @@
 #include "comm.h"
+#include "assist.h"
 #include "protocol.h"
 #include "list_window.h"
 #include "dialogs.h"
@@ -149,6 +150,12 @@ static void prv_inbox_received(DictionaryIterator *iter, void *context) {
       break;
     case MSG_ERROR:
       list_window_error(prv_str(iter, MESSAGE_KEY_text));
+      break;
+    case MSG_MIC_STOP:
+      assist_mic_stop();
+      break;
+    case MSG_ANSWER:
+      dialogs_answer(prv_str(iter, MESSAGE_KEY_sub), prv_str(iter, MESSAGE_KEY_text));
       break;
     case MSG_DETAIL:
       dialogs_detail(prv_str(iter, MESSAGE_KEY_title), prv_str(iter, MESSAGE_KEY_text));
