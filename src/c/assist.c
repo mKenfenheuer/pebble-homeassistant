@@ -86,10 +86,13 @@ static void prv_listen_close(void) {
 // fully stopped is not covered by it.
 static void prv_finish(void) {
   if (mic_stream_to_phone_is_active()) {
+    // Stopping from the app calls no stopped handler, so the listening window goes here; left
+    // under the answer, Back would show it again with no stream behind it.
+    mic_stream_to_phone_stop();
+    prv_listen_close();
     if (!s_cancelled) {
       dialogs_answer("", "Verstehe \u2026");
     }
-    mic_stream_to_phone_stop();
   }
 }
 

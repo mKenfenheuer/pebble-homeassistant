@@ -256,6 +256,56 @@ function autoDashboard(states) {
   return { title: 'Alle Geräte', views: [{ title: 'Alle Geräte', path: 'auto', cards: cards }] };
 }
 
+// Groups inside a room, in this order; the rest goes under "Weitere".
+var ROOM_GROUPS = AUTO_DOMAINS.concat([
+  ['automation', 'Automationen'], ['person', 'Personen'], ['device_tracker', 'Personen'],
+  ['binary_sensor', 'Fenster, Türen, Melder'], ['sensor', 'Sensoren'], ['weather', 'Wetter'],
+  ['input_datetime', 'Helfer: Datum und Zeit'], ['schedule', 'Zeitpläne']
+]);
+var NO_ROOM = 'Ohne Raum';
+
+// Dashboard made of the rooms of the shared entities: one view per room (alphabetical, entities
+// without a room last), inside it one section per kind, entities in the order they were shared.
+function roomsDashboard(states, order) {
+  var ids = order || Object.keys(states || {});
+  var rooms = {};
+  ids.forEach(function (id) {
+    var st = states[id];
+    if (!st) return;
+    var room = (st.attributes && st.attributes.area) || NO_ROOM;
+    (rooms[room] = rooms[room] || []).push(id);
+  });
+  var names = Object.keys(rooms).sort(function (a, b) {
+    if (a === NO_ROOM) return 1;
+    if (b === NO_ROOM) return -1;
+    return a.localeCompare(b);
+  });
+  var views = names.map(function (room) {
+    var cards = [];
+    var rest = rooms[room].slice();
+    var groups = {};
+    ROOM_GROUPS.forEach(function (g) {
+      var list = rest.filter(function (id) { return id.split('.')[0] === g[0]; });
+      if (!list.length) return;
+      rest = rest.filter(function (id) { return list.indexOf(id) < 0; });
+      if (groups[g[1]]) {
+        groups[g[1]].entities = groups[g[1]].entities.concat(list);
+      } else {
+        groups[g[1]] = { type: 'entities', title: g[1], entities: list };
+        cards.push(groups[g[1]]);
+      }
+    });
+    if (rest.length) cards.push({ type: 'entities', title: 'Weitere', entities: rest });
+    return { title: room, path: 'room-' + slug(room), cards: cards };
+  });
+  return { title: 'Räume', views: views };
+}
+
+function slug(name) {
+  return String(name).toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue')
+    .replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'raum';
+}
+
 function viewTitle(view, index) {
   return view.title || view.path || ('Ansicht ' + (index + 1));
 }
@@ -264,6 +314,7 @@ module.exports = {
   flattenView: flattenView,
   viewTitle: viewTitle,
   autoDashboard: autoDashboard,
+  roomsDashboard: roomsDashboard,
   checkConditions: checkConditions,
   MAX_ITEMS: MAX_ITEMS,
   MAX_SECTIONS: MAX_SECTIONS

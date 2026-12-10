@@ -1,5 +1,5 @@
 var App = require('./app');
-var HomeAssistant = require('./ha');
+var PluginClient = require('./plugin');
 var watch = require('./watch');
 var config = require('./config');
 var keys = require('message_keys');
@@ -30,7 +30,7 @@ function loadSettings() {
 }
 
 var app = new App({
-  createClient: function (url, token) { return new HomeAssistant(url, token); },
+  createClient: function () { return new PluginClient(Pebble); },
   send: function (msg) { watch.send(toWire(msg), msg.level); },
   dropLevel: watch.dropLevel,
   settings: loadSettings()
@@ -51,6 +51,7 @@ Pebble.addEventListener('appmessage', function (e) {
 });
 
 // Raw audio from the watch microphone (emery, gabbro): 16 kHz, 16 bit mono PCM in ~100 ms chunks.
+// It goes to Home Assistant through the plugin's speech-to-text (transcribe).
 Pebble.addEventListener('audiostreamstart', function (e) {
   app.voiceStart(e && e.sampleRate);
 });
@@ -77,7 +78,7 @@ Pebble.addEventListener('webviewclosed', function (e) {
     return;
   }
   var old = loadSettings() || {};
-  var settings = { url: (data.url || '').trim(), token: data.token || old.token || '' };
+  var settings = {};
   if (data.start && typeof data.start === 'object' && data.start.dashboard) {
     settings.start = { dashboard: String(data.start.dashboard || ''), view: String(data.start.view || '') };
   } else if (data.start === undefined && old.start) {

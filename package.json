@@ -1,7 +1,7 @@
 {
   "name": "pebble-homeassistant",
   "author": "Maximilian Kenfenheuer",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "keywords": [
     "pebble-app",
     "home-assistant"
@@ -77,13 +77,26 @@
     },
     "usesPermissions": [
       {
-        "name": "Internet",
-        "reason": "Verbindung zu deinem Home Assistant",
+        "name": "Location",
+        "reason": "Das Home-Assistant-Plugin verlangt es von jeder App, die es nutzt. Diese App bekommt keinen Standort.",
         "required": true
       },
       {
-        "name": "LocalNetwork",
-        "reason": "Verbindung zu Home Assistant im Heimnetz",
+        "name": "InvokeAction",
+        "plugin": "61ae3254-ce00-49db-aad8-23143f649b90",
+        "reason": "Geräte in Home Assistant schalten",
+        "required": true
+      },
+      {
+        "name": "Unlock",
+        "plugin": "61ae3254-ce00-49db-aad8-23143f649b90",
+        "reason": "Schlösser entriegeln und die Alarmanlage unscharf schalten",
+        "required": false
+      },
+      {
+        "name": "Assistant",
+        "plugin": "61ae3254-ce00-49db-aad8-23143f649b90",
+        "reason": "Fragen an Home Assistant Assist",
         "required": false
       },
       {

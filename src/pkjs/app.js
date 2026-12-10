@@ -1,5 +1,7 @@
-// Phone-side controller: answers watch requests with dashboard data and runs actions.
+// Phone-side controller: answers watch requests with the shared entities of Home Assistant (through
+// the Home Assistant WS plugin, see plugin.js) and runs actions.
 var dashboard = require('./dashboard');
+var audio = require('./audio');
 var format = require('./format');
 var actions = require('./actions');
 var text = require('./text');
@@ -30,15 +32,15 @@ var SUB_BYTES = 36;
 var ROWS_PER_MESSAGE = 6;
 
 function App(opts) {
-  this.createClient = opts.createClient; // function(url, token) -> HomeAssistant-like
+  this.createClient = opts.createClient; // function() -> PluginClient-like
   this.send = opts.send;                 // function(dict)
   this.dropLevel = opts.dropLevel || function () {};
   this.settings = opts.settings || null;
   this.ha = null;
   this.states = {};
-  this.dashboards = [];   // [{ title, url_path, config }]
+  this.order = [];        // entity ids in the order the wearer shared them
+  this.dashboards = [];   // [{ title, url_path, config }]: rooms and all devices by kind
   this.dashboard = null;   // open dashboard
-  this.defaultPanel = undefined; // url_path of Home Assistant's default dashboard, null = built-in
   this.items = [];        // flat list of items of the open dashboard (all views)
   this.viewSections = []; // view key -> first section index, for the start view
   this.pendingConfirm = null;
@@ -49,17 +51,13 @@ function App(opts) {
   this.startPending = true; // open the configured start dashboard/view once per launch
   this.startView = null;    // view key to scroll to once the start dashboard's list has arrived
   this.pendingCode = null;
-  this.pipeline = undefined;     // preferred Assist pipeline { agent_id, language } or null
+  this.needsCode = {};           // entity_id -> true once Home Assistant asked for its code
   this.conversation = null;      // { id, at } of the last Assist answer
   this.pendingAssist = null;     // question that arrived before the connection was ready
   this.voice = null;             // spoken question streaming from the watch microphone
 }
 
 App.prototype.start = function () {
-  if (!this.settings || !this.settings.url || !this.settings.token) {
-    this.send({ cmd: MSG.READY });
-    return;
-  }
   this.connect();
 };
 
@@ -68,25 +66,27 @@ App.prototype.updateSettings = function (settings) {
   this.settings = settings;
   // A new start target applies right away; a reconnect with the same target does not jump around.
   if (JSON.stringify(old.start || null) !== JSON.stringify(settings.start || null)) this.startPending = true;
-  if (this.ha) this.ha.close();
-  this.connected = false;
-  this.ha = null;
-  this.start();
+  // Address and token live in Home Assistant WS: the connection stays as it is.
+  if (!this.ha) this.start();
 };
 
 App.prototype.connect = function () {
   var self = this;
-  var ha = this.createClient(this.settings.url, this.settings.token);
+  var ha = this.createClient();
   this.ha = ha;
   ha.onReady = function () {
     ha.getStates(function (err, states) {
       if (err) return self.error('Status konnte nicht geladen werden');
       self.states = {};
-      states.forEach(function (s) { self.states[s.entity_id] = s; });
-      self.connected = true;
-      ha.subscribe({ type: 'subscribe_events', event_type: 'state_changed' }, function (ev) {
-        self.onStateChanged(ev.data);
+      self.order = [];
+      states.forEach(function (s) {
+        self.states[s.entity_id] = s;
+        self.order.push(s.entity_id);
       });
+      self.connected = true;
+      ha.onStates = function (changed) {
+        changed.forEach(function (c) { self.onStateChanged(c); });
+      };
       self.send({ cmd: MSG.READY });
       if (self.pendingAssist) {
         var q = self.pendingAssist;
@@ -97,10 +97,6 @@ App.prototype.connect = function () {
   };
   ha.onError = function (message) {
     self.error(message);
-  };
-  ha.onClose = function () {
-    self.connected = false;
-    setTimeout(function () { if (self.ha === ha) self.connect(); }, 3000);
   };
   ha.connect();
 };
@@ -117,11 +113,8 @@ App.prototype.onWatchMessage = function (payload) {
   var cmd = payload.cmd;
   var idx = payload.idx;
   var value = payload.value;
-  if (!this.settings || !this.settings.url || !this.settings.token) {
-    return this.error('Bitte Adresse und Token in den App-Einstellungen eintragen.');
-  }
   if (cmd === CMD.GET_ASSIST) return this.sendAssist();
-  if (cmd === CMD.ASSIST_LISTEN) return this.loadPipeline(function () {});
+  if (cmd === CMD.ASSIST_LISTEN) return null;
   if (cmd === CMD.ASSIST_CANCEL) return this.voiceCancel();
   if (cmd === CMD.ASSIST_PHRASE) return this.assist(this.phrases()[idx]);
   if (cmd === CMD.ASSIST_TEXT) {
@@ -132,7 +125,7 @@ App.prototype.onWatchMessage = function (payload) {
     return this.assist(payload.text);
   }
   if (!this.connected && cmd !== CMD.VIEW_CLOSED) {
-    return this.error('Keine Verbindung zu Home Assistant');
+    return this.error(this.ha && this.ha.available && this.ha.available() || 'Keine Verbindung zu Home Assistant');
   }
   switch (cmd) {
     case CMD.GET_DASHBOARDS:
@@ -198,37 +191,15 @@ App.prototype.sendList = function (level, parent, title, sections) {
   this.send({ cmd: MSG.LIST_END, level: level });
 };
 
+// Rooms of the shared entities, and all controllable ones by kind.
 App.prototype.loadDashboards = function (callback) {
   var self = this;
-  this.ha.listDashboards(function (err, list) {
-    var candidates = [{ title: 'Übersicht', url_path: null }];
-    if (!err && list) {
-      list.forEach(function (d) {
-        if (d.mode === 'yaml' || d.mode === 'storage' || !d.mode) {
-          candidates.push({ title: d.title || d.url_path, url_path: d.url_path });
-        }
-      });
-    }
-    var result = [];
-    var remaining = candidates.length;
-    candidates.forEach(function (c, i) {
-      self.ha.getDashboardConfig(c.url_path, function (e, config) {
-        if (!e && config && config.views && config.views.length) {
-          c.config = config;
-          result[i] = c;
-        } else if (!c.url_path) {
-          // Built-in dashboard in auto-generated mode: list the controllable entities instead.
-          c.config = dashboard.autoDashboard(self.states);
-          c.auto = true;
-          c.title = c.config.title;
-          result[i] = c;
-        }
-        if (--remaining === 0) {
-          callback(result.filter(function (x) { return !!x; }));
-        }
-      });
-    });
-  });
+  var list = [
+    { title: 'Räume', url_path: 'rooms', build: function () { return dashboard.roomsDashboard(self.states, self.order); } },
+    { title: 'Alle Geräte', url_path: 'auto', auto: true, build: function () { return dashboard.autoDashboard(self.states); } }
+  ];
+  list.forEach(function (d) { d.config = d.build(); });
+  callback(list.filter(function (d) { return d.config.views.length; }));
 };
 
 App.prototype.sendDashboards = function () {
@@ -236,23 +207,24 @@ App.prototype.sendDashboards = function () {
   this.loadDashboards(function (list) {
     self.dashboards = list;
     if (!list.length) {
-      return self.error('Keine Dashboards mit Karten gefunden');
+      return self.error('Keine Geräte freigegeben. In Home Assistant WS Entitäten für andere Apps freigeben.');
     }
     var rows = [{ idx: ROW_ASSIST, title: 'Assist', sub: 'Frage an Home Assistant' }];
     self.sendList(LEVEL.DASHBOARDS, -1, 'Home Assistant', [{
       title: '',
       rows: rows.concat(list.map(function (d, i) {
-        return { idx: i, title: d.title, sub: d.auto ? 'Steuerbare Entitäten' : d.config.views.length + (d.config.views.length === 1 ? ' Ansicht' : ' Ansichten') };
+        var n = d.config.views.length;
+        return { idx: i, title: d.title, sub: d.auto ? 'Nach Gerätetyp' : n + (n === 1 ? ' Raum' : ' Räume') };
       }))
     }]);
     self.openStartDashboard();
   });
 };
 
-// Start target: settings.start = { dashboard: url_path or 'lovelace', view: path or '#index' }, or
-// nothing for Home Assistant's default dashboard.
+// Start target: settings.start = { dashboard: 'rooms' or 'auto', view: path of a room }, or nothing
+// for the rooms from the top.
 function dashKey(d) {
-  return d.url_path || 'lovelace';
+  return d.url_path;
 }
 
 App.prototype.openStartDashboard = function () {
@@ -268,14 +240,7 @@ App.prototype.openStartDashboard = function () {
     self.send({ cmd: MSG.OPEN, level: LEVEL.DASHBOARDS, idx: idx });
     return null;
   };
-  if (start.dashboard) return open(start.dashboard);
-  if (this.defaultPanel !== undefined) return open(this.defaultPanel || 'lovelace');
-  if (!this.ha.getDefaultPanel) return open('lovelace');
-  this.ha.getDefaultPanel(function (panel) {
-    self.defaultPanel = panel || null;
-    open(self.defaultPanel || 'lovelace');
-  });
-  return null;
+  return open(start.dashboard || 'rooms');
 };
 
 function viewKey(view, index) {
@@ -339,16 +304,9 @@ App.prototype.sendDashboard = function (dashIdx) {
       self.send({ cmd: MSG.FOCUS, level: LEVEL.ITEMS, sec: self.viewSections[key] });
     });
   };
-  if (d.auto) {
-    d.config = dashboard.autoDashboard(this.states);
-    return build();
-  }
-  // Reload the config so changes in Home Assistant show up without restarting the app.
-  this.ha.getDashboardConfig(d.url_path, function (err, config) {
-    if (!err && config && config.views) d.config = config;
-    build();
-  });
-  return null;
+  // Built afresh, so entities shared since the last time show up.
+  d.config = d.build();
+  return build();
 };
 
 App.prototype.rowFor = function (item, idx) {
@@ -358,57 +316,37 @@ App.prototype.rowFor = function (item, idx) {
     var d = format.describe(item.entity, this.states[item.entity]);
     row.sub = d.sub;
     row.flags = d.flags;
-  } else if (item.renderedText !== undefined) {
-    row.title = item.renderedText;
-    row.sub = item.name !== 'Hinweis' ? item.name : '';
-  } else if (item.markdown) {
-    row.sub = text.stripUnsupported(item.markdown);
   }
   if (actions.primary(item, this.states)) row.flags |= ROW_PRIMARY;
   return row;
 };
 
-// Renders templated markdown cards (e.g. warnings), then sends the sections as a list.
+// Sends the sections as a list and remembers the items behind its rows.
 App.prototype.renderSections = function (level, parent, title, sections, done) {
   var self = this;
   var items = [];
   sections.forEach(function (s) { s.items.forEach(function (it) { items.push(it); }); });
   this.items = items;
-  var templated = items.filter(function (it) { return it.markdown && /\{\{|\{%/.test(it.markdown); });
-  var remaining = templated.length;
-  var finish = function () {
-    var idx = 0;
-    var out = [];
-    var pending = null; // view divider waiting for the first non-empty section of its view
-    self.viewSections = {};
-    sections.forEach(function (s) {
-      if (s.view) pending = { title: s.view, key: s.viewKey };
-      var rows = [];
-      s.items.forEach(function (it) {
-        var i = idx++;
-        if (it.markdown && it.renderedText === '') return; // template rendered to nothing
-        rows.push(self.rowFor(it, i));
-      });
-      if (!rows.length) return;
-      var sec = { title: s.title, rows: rows };
-      if (pending) {
-        sec.view = pending.title;
-        self.viewSections[pending.key] = out.length;
-        pending = null;
-      }
-      out.push(sec);
-    });
-    if (!out.length) out = [{ title: '', rows: [] }];
-    self.sendList(level, parent, title, out);
-    if (done) done();
-  };
-  if (!remaining) return finish();
-  templated.forEach(function (it) {
-    self.ha.renderTemplate(it.markdown, function (err, result) {
-      it.renderedText = err ? '' : text.stripUnsupported(result, true);
-      if (--remaining === 0) finish();
-    });
+  var idx = 0;
+  var out = [];
+  var pending = null; // view divider waiting for the first non-empty section of its view
+  this.viewSections = {};
+  sections.forEach(function (s) {
+    if (s.view) pending = { title: s.view, key: s.viewKey };
+    var rows = [];
+    s.items.forEach(function (it) { rows.push(self.rowFor(it, idx++)); });
+    if (!rows.length) return;
+    var sec = { title: s.title, rows: rows };
+    if (pending) {
+      sec.view = pending.title;
+      self.viewSections[pending.key] = out.length;
+      pending = null;
+    }
+    out.push(sec);
   });
+  if (!out.length) out = [{ title: '', rows: [] }];
+  this.sendList(level, parent, title, out);
+  if (done) done();
   return null;
 };
 
@@ -416,8 +354,13 @@ App.prototype.renderSections = function (level, parent, title, sections, done) {
 
 App.prototype.onStateChanged = function (data) {
   if (!data || !data.entity_id) return;
-  if (data.new_state) this.states[data.entity_id] = data.new_state;
-  else delete this.states[data.entity_id];
+  if (data.new_state) {
+    if (!this.states[data.entity_id]) this.order.push(data.entity_id);
+    this.states[data.entity_id] = data.new_state;
+  } else {
+    delete this.states[data.entity_id];
+    this.order = this.order.filter(function (id) { return id !== data.entity_id; });
+  }
   if (!this.dashboard) return;
   var self = this;
   this.items.forEach(function (it, i) {
@@ -443,6 +386,13 @@ App.prototype.execute = function (action, item) {
       flags: a.kind === 'time' ? ADJUST_TIME : 0
     });
   }
+  var codeDomain = item.entity && /^(lock|alarm_control_panel)\./.test(item.entity) && action.service &&
+    !/alarm_arm_|\.lock$/.test(action.service) || false;
+  if (!action.code && codeDomain && this.needsCode[item.entity]) {
+    action = copy(action);
+    action.code = 'Code';
+    action.confirm = null;
+  }
   if (action.code && action.codeValue === undefined) {
     this.pendingCode = { item: item, action: action };
     return this.send({ cmd: MSG.CODE, idx: this.items.indexOf(item), title: text.truncate(actions.itemName(item, this.states) + ': ' + action.code, 32) });
@@ -455,6 +405,18 @@ App.prototype.execute = function (action, item) {
   }
   this.ha.callService(action.service, data, function (err) {
     if (err) {
+      console.log('Action ' + action.service + ' failed: ' + (err.code || '') + ' ' + (err.detail || err.message));
+      // The plugin does not say whether a lock or alarm panel wants a code: Home Assistant refuses the
+      // call without one. Ask for it then, and from now on before the call.
+      var refused = err.code === 'INVALID_ARGS' || err.code === 'UNKNOWN';
+      if (refused && action.codeValue === undefined && item.entity && /^(lock|alarm_control_panel)\./.test(item.entity)) {
+        if (codeDomain) self.needsCode[item.entity] = true;
+        var withCode = copy(action);
+        withCode.code = 'Code';
+        withCode.confirm = null;
+        return self.execute(withCode, item);
+      }
+      if (refused && action.codeValue !== undefined) return self.toast('Code falsch oder nicht möglich', 2);
       self.toast(err.message || 'Fehler', 2);
     } else {
       self.toast(action.label === 'Details' ? 'OK' : 'Erledigt', 1);
@@ -552,50 +514,20 @@ App.prototype.answer = function (question, text) {
               text: text_.truncate(text, 500, true) });
 };
 
-// Asks the conversation agent of the preferred Assist pipeline and shows its answer.
+// Asks Home Assistant's assistant (the wearer's pipeline in Home Assistant WS) and shows its answer.
 App.prototype.assist = function (question) {
   var self = this;
   question = String(question || '').trim();
   if (!question) return null;
   if (!this.connected) return this.answer(question, 'Keine Verbindung zu Home Assistant.');
-  var ask = function () {
-    var opts = { text: question };
-    if (self.pipeline) {
-      opts.agent_id = self.pipeline.agent_id;
-      opts.language = self.pipeline.language;
-    }
-    var conv = self.recentConversation();
-    if (conv) opts.conversation_id = conv;
-    self.ha.converse(opts, function (err, res) {
-      if (err) return self.answer(question, 'Fehler: ' + (err.message || 'unbekannt'));
-      if (res && res.conversation_id) self.conversation = { id: res.conversation_id, at: Date.now() };
-      var r = (res && res.response) || {};
-      var speech = r.speech && r.speech.plain && r.speech.plain.speech;
-      if (!speech && r.response_type === 'error') speech = 'Das hat nicht geklappt.';
-      self.answer(question, speech || 'Keine Antwort.');
-    });
-  };
-  this.loadPipeline(ask);
-  return null;
-};
-
-// Loads the preferred pipeline once; callback() when known.
-App.prototype.loadPipeline = function (callback) {
-  var self = this;
-  if (this.pipeline !== undefined || !this.ha) {
-    callback();
-    return null;
-  }
-  if (this.pipelineWaiting) {
-    this.pipelineWaiting.push(callback);
-    return null;
-  }
-  this.pipelineWaiting = [callback];
-  this.ha.getPreferredPipeline(function (p) {
-    self.pipeline = p;
-    var waiting = self.pipelineWaiting;
-    self.pipelineWaiting = null;
-    waiting.forEach(function (fn) { fn(); });
+  var opts = { text: question };
+  var conv = this.recentConversation();
+  if (conv) opts.conversation_id = conv;
+  this.ha.converse(opts, function (err, res) {
+    if (err) return self.answer(question, err.message || 'Fehler');
+    if (res.conversation_id) self.conversation = { id: res.conversation_id, at: Date.now() };
+    var reply = text.stripUnsupported(String(res.reply || ''), true).trim();
+    self.answer(question, reply || 'Keine Antwort.');
   });
   return null;
 };
@@ -605,49 +537,63 @@ App.prototype.recentConversation = function () {
 };
 
 // ------------------------------------------------------------ Assist by voice
-// The watch streams raw microphone audio (16 kHz, 16 bit mono PCM). It goes to Home Assistant's
-// Assist pipeline from speech-to-text to the conversation agent; the recognised question and the
-// answer are shown on the watch. Home Assistant detects the end of speech and the watch stops.
+// The watch streams raw microphone audio (16 kHz, 16 bit mono PCM). The phone records it as IMA
+// ADPCM and notices the pause after the question; then the plugin's speech-to-text writes it down
+// (transcribe) and the assistant answers it. Select on the watch ends the recording at once.
 
 App.prototype.voiceStart = function (sampleRate) {
-  var self = this;
   if (this.voice) this.voiceCancel();
-  var v = { chunks: [], handler: null, ended: false, cancelled: false, question: '', done: false };
-  this.voice = v;
-  if (!this.settings || !this.settings.url || !this.settings.token || !this.ha) {
-    v.done = true;
+  this.voice = { recorder: new audio.Recorder(sampleRate || 16000), ended: false, cancelled: false, done: false };
+  if (!this.connected) {
+    this.voice.done = true;
+    this.voice = null;
     this.send({ cmd: MSG.MIC_STOP });
-    return this.error('Bitte Adresse und Token in den App-Einstellungen eintragen.');
+    return this.error(this.ha && this.ha.available && this.ha.available() || 'Keine Verbindung zu Home Assistant');
   }
-  var ha = this.ha;
-  this.loadPipeline(function () {
-    if (v.cancelled || self.voice !== v) return;
-    var opts = { sampleRate: sampleRate || 16000, timeout: 60 };
-    if (self.pipeline && self.pipeline.id) opts.pipeline = self.pipeline.id;
-    var conv = self.recentConversation();
-    if (conv) opts.conversation_id = conv;
-    ha.runPipeline(opts, function (event) { self.voiceEvent(v, ha, event); }, function (err) {
-      if (err) self.voiceFail(v, 'Fehler: ' + (err.message || 'Assist nicht verfügbar'));
-    });
-  });
   return null;
 };
 
 App.prototype.voiceData = function (buffer) {
   var v = this.voice;
   if (!v || v.ended || v.done) return;
-  if (v.handler === null) {
-    v.chunks.push(buffer);
-  } else {
-    this.ha.sendAudio(v.handler, buffer);
+  var verdict = v.recorder.push(buffer);
+  if (verdict === 'silent') {
+    v.done = true;
+    this.voice = null;
+    this.send({ cmd: MSG.MIC_STOP });
+    this.answer('', 'Nichts verstanden.');
+  } else if (verdict) {
+    // The speaker paused (or the limit is reached): stop the microphone and send the question.
+    this.send({ cmd: MSG.MIC_STOP });
+    this.voiceFinish(v);
   }
 };
 
 App.prototype.voiceEnd = function () {
   var v = this.voice;
   if (!v || v.ended) return;
+  this.voiceFinish(v);
+};
+
+App.prototype.voiceFinish = function (v) {
+  var self = this;
+  if (v.ended || v.done) return;
   v.ended = true;
-  if (v.handler !== null && !v.done) this.ha.sendAudio(v.handler, null);
+  if (v.recorder.seconds() < 0.3) {
+    v.done = true;
+    if (this.voice === v) this.voice = null;
+    return this.answer('', 'Nichts verstanden.');
+  }
+  this.ha.transcribe(v.recorder.base64(), function (err, question) {
+    if (v.cancelled) return;
+    v.done = true;
+    if (self.voice === v) self.voice = null;
+    if (err) return self.answer('', err.message || 'Spracherkennung fehlgeschlagen.');
+    if (!question) return self.answer('', 'Nichts verstanden.');
+    self.answer(question, 'Denke nach \u2026');
+    self.assist(question);
+  });
+  return null;
 };
 
 App.prototype.voiceCancel = function () {
@@ -655,65 +601,16 @@ App.prototype.voiceCancel = function () {
   if (!v) return null;
   v.cancelled = true;
   v.done = true;
-  if (v.handler !== null && !v.ended && this.ha) this.ha.sendAudio(v.handler, null);
   v.ended = true;
   this.voice = null;
   return null;
 };
 
-App.prototype.voiceFail = function (v, message) {
-  if (v.done) return;
-  v.done = true;
-  if (!v.ended) this.send({ cmd: MSG.MIC_STOP });
-  if (this.voice === v) this.voice = null;
-  this.answer(v.question, message);
-};
-
-App.prototype.voiceEvent = function (v, ha, event) {
-  if (v.cancelled || !event) return;
-  var data = event.data || {};
-  switch (event.type) {
-    case 'run-start': {
-      var id = data.runner_data && data.runner_data.stt_binary_handler_id;
-      if (typeof id !== 'number') return this.voiceFail(v, 'Spracherkennung nicht verfügbar.');
-      v.handler = id;
-      v.chunks.forEach(function (c) { ha.sendAudio(id, c); });
-      v.chunks = [];
-      if (v.ended) ha.sendAudio(id, null);
-      return;
-    }
-    case 'stt-vad-end':
-      // Home Assistant heard the end of the question: the watch can stop listening.
-      if (!v.ended) this.send({ cmd: MSG.MIC_STOP });
-      return;
-    case 'stt-end': {
-      v.question = String((data.stt_output && data.stt_output.text) || '').trim();
-      if (!v.ended) this.send({ cmd: MSG.MIC_STOP });
-      if (v.question) {
-        this.answer(v.question, 'Denke nach \u2026');
-      }
-      return;
-    }
-    case 'intent-end': {
-      var out = data.intent_output || {};
-      if (out.conversation_id) this.conversation = { id: out.conversation_id, at: Date.now() };
-      var r = out.response || {};
-      var speech = r.speech && r.speech.plain && r.speech.plain.speech;
-      if (!speech && r.response_type === 'error') speech = 'Das hat nicht geklappt.';
-      v.done = true;
-      if (this.voice === v) this.voice = null;
-      return this.answer(v.question, speech || 'Keine Antwort.');
-    }
-    case 'error': {
-      var msg = data.code === 'stt-no-text-recognized' ? 'Nichts verstanden.'
-        : 'Fehler: ' + (data.message || data.code || 'unbekannt');
-      return this.voiceFail(v, msg);
-    }
-    case 'run-end':
-      if (!v.done) this.voiceFail(v, 'Keine Antwort.');
-      return;
-  }
-};
+function copy(o) {
+  var out = {};
+  for (var k in o) out[k] = o[k];
+  return out;
+}
 
 function pad2(n) {
   return (n < 10 ? '0' : '') + n;

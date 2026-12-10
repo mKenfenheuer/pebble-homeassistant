@@ -104,7 +104,9 @@ function needsCode(domain, service, attrs) {
   return /disarm$/.test(service) || attrs.code_arm_required !== false;
 }
 
-// Options for a long click: domain specific actions plus details.
+// Options for a long click: domain specific actions plus details. Only what the Home Assistant WS
+// plugin can do (its call_service allows a fixed list of services per domain; timers and time
+// entities are read only there).
 function options(item, states) {
   var list = [];
   var entityId = item.entity;
@@ -193,9 +195,15 @@ function options(item, states) {
         a.min !== undefined ? a.min : 0, a.max !== undefined ? a.max : 100, a.step || 1, a.unit_of_measurement || ''));
       break;
     case 'select': case 'input_select':
-      (a.options || []).slice(0, 20).forEach(function (o) {
-        svc((o === state.state ? '✓ ' : '') + o, domain + '.select_option', { option: o });
-      });
+      if (a.options && a.options.length) {
+        a.options.slice(0, 20).forEach(function (o) {
+          svc((o === state.state ? '✓ ' : '') + o, domain + '.select_option', { option: o });
+        });
+      } else {
+        // The plugin does not tell the options: step through them.
+        svc('Nächste Option', domain + '.select_next');
+        svc('Vorherige Option', domain + '.select_previous');
+      }
       break;
     case 'alarm_control_panel': {
       var modes = ['armed_away', 'armed_home', 'armed_night', 'disarmed'];
@@ -232,20 +240,10 @@ function options(item, states) {
       svc('Schließen', 'valve.close_valve');
       position('Position …', 'valve.set_valve_position', 'position', 'current_position');
       break;
-    case 'timer':
-      svc('Starten', 'timer.start');
-      svc('Pause', 'timer.pause');
-      svc('Abbrechen', 'timer.cancel');
-      svc('Beenden', 'timer.finish');
-      break;
     case 'counter':
       svc('Erhöhen', 'counter.increment');
       svc('Verringern', 'counter.decrement');
       svc('Zurücksetzen', 'counter.reset', null, name + ' zurücksetzen?');
-      break;
-    case 'time':
-      list.push(adjustFor('Uhrzeit …', 'time.set_value', 'time', entityId, minutesOf(state.state), 0, 1435, 5, '',
-        { kind: 'time' }));
       break;
     case 'input_datetime':
       if (a.has_time && !a.has_date) {

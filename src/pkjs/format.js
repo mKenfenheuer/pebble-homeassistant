@@ -244,7 +244,7 @@ var HIDDEN_ATTRIBUTES = [
   'attribution', 'editable', 'id', 'hs_color', 'rgb_color', 'xy_color', 'min_color_temp_kelvin',
   'max_color_temp_kelvin', 'min_mireds', 'max_mireds', 'effect_list', 'state_class', 'options', 'last_triggered',
   'forecast', 'entity_id', 'device_class', 'restored', 'context', 'code_arm_required', 'changed_by',
-  'code_format', 'fan_speed_list', 'hvac_modes', 'preset_modes', 'target_temp_step', 'unit_of_measurement'
+  'code_format', 'fan_speed_list', 'area', 'hvac_modes', 'preset_modes', 'target_temp_step', 'unit_of_measurement'
 ];
 
 // Long text for the detail screen.
@@ -254,8 +254,9 @@ function detail(entityId, state) {
   }
   var lines = [];
   lines.push(describe(entityId, state).sub);
-  lines.push('Geändert: ' + text.formatDateTime(state.last_changed));
   var a = state.attributes || {};
+  if (a.area) lines.push('Raum: ' + a.area);
+  if (state.last_changed) lines.push('Geändert: ' + text.formatDateTime(state.last_changed));
   var count = 0;
   for (var key in a) {
     if (!a.hasOwnProperty(key) || HIDDEN_ATTRIBUTES.indexOf(key) >= 0) continue;
